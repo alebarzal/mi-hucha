@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import { CATS, CUSTOM_ICONS, CUSTOM_COLORS, addCustomCat, editCustomCat, deleteCustomCat, counts, db, save, mergeBank, addManual, editMov, addPending, budgetUse, setKeywords, kwMatch, replaceDb, resetDb, periods, paydays, nextPayday, goalsTotal, todayIso, toDate, dayDiff } from './store.js';
+import { CATS, CUSTOM_ICONS, CUSTOM_COLORS, addCustomCat, editCustomCat, deleteCustomCat, skippedAmt, countedAmt, db, save, mergeBank, addManual, editMov, addPending, budgetUse, setKeywords, kwMatch, replaceDb, resetDb, periods, paydays, nextPayday, goalsTotal, todayIso, toDate, dayDiff } from './store.js';
 import { detectType, parseBank, parsePayslip } from './parser.js';
 import { forecast, LIMIT_ONE_PAYER, LIMIT_TWO_PAYERS, SECOND_PAYER_MIN } from './tax.js';
 import { parseNoti } from './noti.js';
@@ -94,7 +94,7 @@ function movRow(m) {
   const c = CATS[m.cat] || CATS.otros;
   return `<button class="row" data-act="mov" data-id="${esc(m.id)}">
     <span class="bubble" style="--c:${c.color}">${icon(c.icon)}</span>
-    <span class="row-main"><b>${esc(m.title)}</b><small>${m.pending && m.geo?.locality ? icon('pin', 'in') + esc(m.geo.locality) + ' · ' : ''}${esc(m.note || c.name)}${m.skip ? ' · no cuenta en el mes' : ''}</small></span>
+    <span class="row-main"><b>${esc(m.title)}</b><small>${m.pending && m.geo?.locality ? icon('pin', 'in') + esc(m.geo.locality) + ' · ' : ''}${esc(m.note || c.name)}${!m.skip ? '' : countedAmt(m) === 0 ? ' · no cuenta en el mes' : ` · cuentan ${eur(Math.abs(countedAmt(m)))}`}</small></span>
     <span class="amt ${m.amount > 0 ? 'pos' : ''}">${signed(m.amount)}</span>
   </button>`;
 }
@@ -388,9 +388,37 @@ function movSheet(m) {
     ${m.geo ? geoBlock(m.geo) : ''}
     ${m.manual || m.pending ? `<div class="actions"><button class="btn ghost" data-act="mov-edit" data-id="${esc(m.id)}">Editar</button><button class="btn danger" data-act="mov-del" data-id="${esc(m.id)}">${m.pending ? 'Descartar aviso' : 'Eliminar apunte'}</button></div>` : ''}
     <label class="check"><input type="checkbox" data-act="skip" data-id="${esc(m.id)}" ${m.skip ? 'checked' : ''} /><span class="row-main"><b>No contar en el mes</b><small>${m.amount < 0 ? 'Resta del saldo, no de lo gastado del mes' : 'Suma al saldo, no a lo cobrado del mes'}</small></span></label>
+    ${m.skip ? skipBlock(m) : ''}
     <h3>Cambiar categoría</h3>
     <div class="catgrid">${options.map(([k, v]) => `<button class="catopt ${k === m.cat ? 'on' : ''}" data-act="setcat" data-id="${esc(m.id)}" data-cat="${k}"><span>${icon(v.icon)}</span>${esc(v.name)}</button>`).join('')}${m.amount < 0 ? `<button class="catopt new" data-act="cat-new" data-mov="${esc(m.id)}"><span>${icon('plus')}</span>Nueva categoría</button>` : ''}</div>
     <p class="hint">Se aplicará a todos los movimientos de «${esc(m.title)}», también a los que importes más adelante.</p>`);
+}
+
+// ---------- parte de un movimiento que no cuenta en el mes ----------
+// Ingresos que pudieron pagar este gasto: bizums u otros ingresos (no nóminas) de hasta 30 días antes.
+// Deshace el enlace con el ingreso que pagó el gasto: el ingreso vuelve a contar.
+function unlinkSkip(m) {
+  const src = m.skipFrom && db.movements.find((x) => x.id === m.skipFrom);
+  if (src) delete src.skip;
+  delete m.skipFrom;
+}
+function fundingCands(m) {
+  return db.movements.filter((x) => x.amount > 0 && x.cat !== 'nomina' && x.id !== m.id && dayDiff(x.date, m.date) >= 0 && dayDiff(x.date, m.date) <= 30
+    && (!x.skip || x.id === m.skipFrom)).slice(0, 4);
+}
+function skipBlock(m) {
+  const abs = Math.abs(m.amount);
+  const sk = skippedAmt(m);
+  const src = m.skipFrom && db.movements.find((x) => x.id === m.skipFrom);
+  const cands = m.amount < 0 ? fundingCands(m) : [];
+  return `<div class="skip-box">
+    <label class="field"><span>Cuánto no cuenta (€)</span><input id="f-skip" type="text" inputmode="decimal" value="${String(+sk.toFixed(2)).replace('.', ',')}" /></label>
+    <div class="chips">${sk < abs ? `<button class="chip" data-act="skip-amt" data-id="${esc(m.id)}" data-v="all">Todo (${eur(abs)})</button>` : ''}<button class="chip on" data-act="skip-amt" data-id="${esc(m.id)}">Guardar importe</button></div>
+    <p class="hint">${sk < abs ? `Cuentan en el mes ${eur(abs - sk)}; los otros ${eur(sk)} no.` : 'No cuenta nada de este movimiento en el mes.'}</p>
+    ${src ? `<p class="tip">${icon('arrow-in', 'lead')}Pagado en parte con <b>${esc(src.title)}</b> (${eur(src.amount)}, ${short(src.date)}), que tampoco cuenta como ingreso del mes. <button class="link" data-act="skip-unlink" data-id="${esc(m.id)}">Quitar enlace</button></p>`
+      : cands.length ? `<h3>¿Lo pagaste con dinero que te dieron?</h3><p class="hint">Elige el ingreso: esa cantidad no contará ni como gasto ni como ingreso del mes.</p>
+        ${cands.map((x) => `<button class="row" data-act="skip-from" data-id="${esc(m.id)}" data-src="${esc(x.id)}"><span class="bubble" style="--c:${(CATS[x.cat] || CATS.otros).color}">${icon((CATS[x.cat] || CATS.otros).icon)}</span><span class="row-main"><b>${esc(x.title)}</b><small>${short(x.date)} · ${esc((CATS[x.cat] || CATS.otros).name)}</small></span><span class="amt pos">${signed(x.amount)}</span></button>`).join('')}` : ''}
+  </div>`;
 }
 
 // ---------- categorías propias ----------
@@ -925,14 +953,14 @@ function spendPeriods() {
 }
 function catTotals(movs) {
   const t = {};
-  for (const m of movs) if (m.amount < 0 && m.cat !== 'ahorro' && counts(m)) { const c = (t[m.cat] ||= { total: 0, n: 0, movs: [] }); c.total -= m.amount; c.n++; c.movs.push(m); }
+  for (const m of movs) if (m.amount < 0 && m.cat !== 'ahorro' && countedAmt(m) < 0) { const c = (t[m.cat] ||= { total: 0, n: 0, movs: [] }); c.total -= countedAmt(m); c.n++; c.movs.push(m); }
   return t;
 }
 function skipTxt(movs) {
-  const sk = movs.filter((m) => m.amount < 0 && !counts(m));
+  const sk = movs.filter((m) => m.amount < 0 && skippedAmt(m) > 0);
   if (!sk.length) return '';
-  const t = -sk.reduce((a, m) => a + m.amount, 0);
-  return `<p class="hint">Además, ${eur(t)} en ${sk.length} ${sk.length === 1 ? 'gasto que no cuenta' : 'gastos que no cuentan'} en el mes (${sk.slice(0, 3).map((m) => esc(m.title)).join(', ')}${sk.length > 3 ? '…' : ''}). Siguen restando del saldo.</p>`;
+  const t = sk.reduce((a, m) => a + skippedAmt(m), 0);
+  return `<p class="hint">Además, ${eur(t)} que no cuentan en el mes (${sk.slice(0, 3).map((m) => esc(m.title)).join(', ')}${sk.length > 3 ? '…' : ''}). Siguen restando del saldo.</p>`;
 }
 function spending() {
   const head = `<header class="top"><h1>Gastos</h1></header>`;
@@ -1349,7 +1377,7 @@ const ACTIONS = {
     save(); closeSheet(); render();
     toast(d.id ? 'Apunte actualizado.' : 'Apunte guardado.');
   },
-  'mov-del': (el) => { const id = el.dataset.id; closeSheet(); withUndo('Apunte eliminado.', () => { db.movements = db.movements.filter((m) => m.id !== id); }); },
+  'mov-del': (el) => { const id = el.dataset.id; closeSheet(); withUndo('Apunte eliminado.', () => { const m = db.movements.find((x) => x.id === id); if (m) unlinkSkip(m); db.movements = db.movements.filter((x) => x.id !== id); }); },
   'mov-edit': (el) => {
     const m = db.movements.find((x) => x.id === el.dataset.id);
     addSheet({ id: m.id, kind: m.amount > 0 ? 'in' : 'out', cat: m.cat, date: m.date, title: m.title, amount: String(Math.abs(m.amount)).replace('.', ',') });
@@ -1392,9 +1420,35 @@ const ACTIONS = {
   mov: (el) => movSheet(db.movements.find((m) => m.id === el.dataset.id)),
   skip: (el) => {
     const m = db.movements.find((x) => x.id === el.dataset.id);
-    if (el.checked) m.skip = true; else delete m.skip;
-    save(); render();
+    if (el.checked) m.skip = true;
+    else { unlinkSkip(m); delete m.skip; for (const x of db.movements) if (x.skipFrom === m.id) delete x.skipFrom; }
+    save(); render(); movSheet(m);
     toast(m.skip ? 'No cuenta en el mes. Sigue en el saldo.' : 'Vuelve a contar en el mes.');
+  },
+  'skip-amt': (el) => {
+    const m = db.movements.find((x) => x.id === el.dataset.id);
+    const abs = Math.abs(m.amount);
+    const n = el.dataset.v === 'all' ? abs : parseNum($('#f-skip').value);
+    if (!n || n <= 0) return toast('Escribe un importe mayor que 0.');
+    m.skip = n >= abs ? true : +n.toFixed(2);
+    save(); render(); movSheet(m);
+    toast(m.skip === true ? 'No cuenta nada en el mes.' : `Cuentan ${eur(abs - m.skip)} en el mes.`);
+  },
+  'skip-from': (el) => {
+    const m = db.movements.find((x) => x.id === el.dataset.id);
+    const src = db.movements.find((x) => x.id === el.dataset.src);
+    const n = Math.min(src.amount, Math.abs(m.amount));
+    unlinkSkip(m);
+    m.skip = n >= Math.abs(m.amount) ? true : +n.toFixed(2);
+    m.skipFrom = src.id;
+    src.skip = n >= src.amount ? true : +n.toFixed(2);
+    save(); render(); movSheet(m);
+    toast(`${eur(n)} de ${src.title} no cuentan ni como ingreso ni como gasto. Cuentan ${eur(Math.abs(m.amount) - n)} del gasto.`);
+  },
+  'skip-unlink': (el) => {
+    const m = db.movements.find((x) => x.id === el.dataset.id);
+    unlinkSkip(m);
+    save(); render(); movSheet(m);
   },
   'cat-new': (el) => {
     if (el.dataset.add) addDraft();

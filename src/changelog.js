@@ -2,6 +2,14 @@
 // La primera entrada es la versión actual; añade una nueva arriba en cada versión.
 export const CHANGELOG = [
   {
+    v: '1.18',
+    date: '2026-11-29',
+    items: [
+      ['arrow-in', 'Gastos pagados con dinero que te dieron', 'Al marcar un gasto como «no contar en el mes», elige el bizum o ingreso que lo pagó: esa parte no cuenta ni como gasto ni como ingreso, y el resto del gasto sí.'],
+      ['edit', 'Dejar fuera solo una parte', 'Escribe cuánto de un gasto no cuenta en el mes; lo demás sigue sumando a lo gastado y a los topes.'],
+    ],
+  },
+  {
     v: '1.17',
     date: '2026-11-29',
     items: [

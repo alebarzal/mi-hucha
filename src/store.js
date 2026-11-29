@@ -57,7 +57,10 @@ export function deleteCustomCat(key) {
 
 // Movimientos marcados como «no cuentan en el mes» (un regalo, algo puntual): siguen en el saldo
 // y en la lista de movimientos, pero no en lo gastado/cobrado del periodo ni en los topes.
-export const counts = (m) => !m.skip;
+// m.skip = true deja fuera todo el movimiento; un número deja fuera solo esa parte
+// (p. ej. 500 € de un regalo dentro de una compra de 606 €).
+export const skippedAmt = (m) => (!m.skip ? 0 : m.skip === true ? Math.abs(m.amount) : Math.min(+m.skip, Math.abs(m.amount)));
+export const countedAmt = (m) => m.amount - Math.sign(m.amount) * skippedAmt(m);
 
 const PET =/zooplus|tiendanimal|kiwoko|veterinari|protectora/i;
 const RULES = [
@@ -161,7 +164,7 @@ export function mergeBank(d, bank) {
     const i = d.movements.findIndex((p) => p.pending && Math.abs(p.amount - m.amount) < 0.005 && Math.abs(dayDiff(p.date, m.date)) <= 4);
     if (i < 0) continue;
     const p = d.movements[i];
-    if (p.skip) m.skip = true;
+    if (p.skip) { m.skip = p.skip; if (p.skipFrom) m.skipFrom = p.skipFrom; }
     if (p.catSet) { m.cat = p.cat; m.catSet = true; }
     d.movements.splice(i, 1);
   }
@@ -233,13 +236,12 @@ export function periods() {
   }
   for (const p of list) {
     p.movs = db.movements.filter((m) => m.date >= p.from && (!p.to || m.date < p.to));
-    const c = p.movs.filter(counts);
-    p.income = c.filter((m) => m.amount > 0).reduce((a, m) => a + m.amount, 0);
-    p.spent = -c.filter((m) => m.amount < 0 && m.cat !== 'ahorro').reduce((a, m) => a + m.amount, 0);
+    p.income = p.movs.filter((m) => m.amount > 0).reduce((a, m) => a + countedAmt(m), 0);
+    p.spent = -p.movs.filter((m) => m.amount < 0 && m.cat !== 'ahorro').reduce((a, m) => a + countedAmt(m), 0);
     p.saved = p.income - p.spent;
-    p.skipped = -p.movs.filter((m) => !counts(m) && m.amount < 0).reduce((a, m) => a + m.amount, 0);
+    p.skipped = p.movs.filter((m) => m.amount < 0).reduce((a, m) => a + skippedAmt(m), 0);
     p.byCat = {};
-    for (const m of c) if (m.amount < 0) p.byCat[m.cat] = (p.byCat[m.cat] || 0) - m.amount;
+    for (const m of p.movs) if (m.amount < 0 && countedAmt(m) < 0) p.byCat[m.cat] = (p.byCat[m.cat] || 0) - countedAmt(m);
   }
   return list.reverse();
 }
@@ -256,7 +258,7 @@ export function nextPayday() {
 
 // Gasto de una categoría en un mes natural (AAAA-MM).
 export function monthSpent(cat, ym = todayIso().slice(0, 7)) {
-  return -db.movements.filter((m) => m.amount < 0 && counts(m) && m.cat === cat && m.date.startsWith(ym)).reduce((a, m) => a + m.amount, 0);
+  return -db.movements.filter((m) => m.amount < 0 && m.cat === cat && m.date.startsWith(ym)).reduce((a, m) => a + countedAmt(m), 0);
 }
 
 // Estado de un tope: por mes natural o desde la última nómina.
