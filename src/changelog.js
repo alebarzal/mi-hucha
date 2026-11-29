@@ -2,6 +2,14 @@
 // La primera entrada es la versión actual; añade una nueva arriba en cada versión.
 export const CHANGELOG = [
   {
+    v: '1.17',
+    date: '2026-11-29',
+    items: [
+      ['tag', 'Categorías propias', 'Crea las tuyas con nombre, icono y color: desde Ajustes o al cambiar la categoría de un gasto. Funcionan con topes y palabras clave.'],
+      ['calendar', 'Gastos que no cuentan en el mes', 'Marca un pago puntual (un regalo, algo que te pagaron) para que no sume a lo gastado ni a los topes. Sigue restando del saldo.'],
+    ],
+  },
+  {
     v: '1.16',
     date: '2026-11-14',
     items: [

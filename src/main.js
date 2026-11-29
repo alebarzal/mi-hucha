@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import { CATS, db, save, mergeBank, addManual, editMov, addPending, budgetUse, setKeywords, kwMatch, replaceDb, resetDb, periods, paydays, nextPayday, goalsTotal, todayIso, toDate, dayDiff } from './store.js';
+import { CATS, CUSTOM_ICONS, CUSTOM_COLORS, addCustomCat, editCustomCat, deleteCustomCat, counts, db, save, mergeBank, addManual, editMov, addPending, budgetUse, setKeywords, kwMatch, replaceDb, resetDb, periods, paydays, nextPayday, goalsTotal, todayIso, toDate, dayDiff } from './store.js';
 import { detectType, parseBank, parsePayslip } from './parser.js';
 import { forecast, LIMIT_ONE_PAYER, LIMIT_TWO_PAYERS, SECOND_PAYER_MIN } from './tax.js';
 import { parseNoti } from './noti.js';
@@ -94,7 +94,7 @@ function movRow(m) {
   const c = CATS[m.cat] || CATS.otros;
   return `<button class="row" data-act="mov" data-id="${esc(m.id)}">
     <span class="bubble" style="--c:${c.color}">${icon(c.icon)}</span>
-    <span class="row-main"><b>${esc(m.title)}</b><small>${m.pending && m.geo?.locality ? icon('pin', 'in') + esc(m.geo.locality) + ' · ' : ''}${esc(m.note || c.name)}</small></span>
+    <span class="row-main"><b>${esc(m.title)}</b><small>${m.pending && m.geo?.locality ? icon('pin', 'in') + esc(m.geo.locality) + ' · ' : ''}${esc(m.note || c.name)}${m.skip ? ' · no cuenta en el mes' : ''}</small></span>
     <span class="amt ${m.amount > 0 ? 'pos' : ''}">${signed(m.amount)}</span>
   </button>`;
 }
@@ -140,7 +140,7 @@ function home() {
         <div><small>Te queda</small><b>${eur(left)}</b></div>
       </div>
       <div class="bar"><i style="width:${pct}%"></i></div>
-      <p class="hint">Has gastado el ${pct} % de lo cobrado.${days != null ? (days > 0 ? ` Próxima nómina hacia el <b>${short(next)}</b>, faltan ${days} días.` : ' La próxima nómina debería llegar estos días.') : ''}</p>
+      <p class="hint">Has gastado el ${pct} % de lo cobrado.${cur.skipped ? ` No cuentan ${eur(cur.skipped)} marcados como fuera del mes.` : ''}${days != null ? (days > 0 ? ` Próxima nómina hacia el <b>${short(next)}</b>, faltan ${days} días.` : ' La próxima nómina debería llegar estos días.') : ''}</p>
       ${tip ? `<p class="tip">${icon('bulb', 'lead')}${tip}</p>` : ''}
     </section>`;
   }
@@ -387,9 +387,26 @@ function movSheet(m) {
     ${m.raw ? `<p class="tip">${icon('bell', 'lead')}«${esc(m.raw)}»</p>` : ''}
     ${m.geo ? geoBlock(m.geo) : ''}
     ${m.manual || m.pending ? `<div class="actions"><button class="btn ghost" data-act="mov-edit" data-id="${esc(m.id)}">Editar</button><button class="btn danger" data-act="mov-del" data-id="${esc(m.id)}">${m.pending ? 'Descartar aviso' : 'Eliminar apunte'}</button></div>` : ''}
+    <label class="check"><input type="checkbox" data-act="skip" data-id="${esc(m.id)}" ${m.skip ? 'checked' : ''} /><span class="row-main"><b>No contar en el mes</b><small>${m.amount < 0 ? 'Resta del saldo, no de lo gastado del mes' : 'Suma al saldo, no a lo cobrado del mes'}</small></span></label>
     <h3>Cambiar categoría</h3>
-    <div class="catgrid">${options.map(([k, v]) => `<button class="catopt ${k === m.cat ? 'on' : ''}" data-act="setcat" data-id="${esc(m.id)}" data-cat="${k}"><span>${icon(v.icon)}</span>${v.name}</button>`).join('')}</div>
+    <div class="catgrid">${options.map(([k, v]) => `<button class="catopt ${k === m.cat ? 'on' : ''}" data-act="setcat" data-id="${esc(m.id)}" data-cat="${k}"><span>${icon(v.icon)}</span>${esc(v.name)}</button>`).join('')}${m.amount < 0 ? `<button class="catopt new" data-act="cat-new" data-mov="${esc(m.id)}"><span>${icon('plus')}</span>Nueva categoría</button>` : ''}</div>
     <p class="hint">Se aplicará a todos los movimientos de «${esc(m.title)}», también a los que importes más adelante.</p>`);
+}
+
+// ---------- categorías propias ----------
+function customSection() {
+  const list = Object.entries(CATS).filter(([, v]) => v.custom);
+  return `${list.length ? `<div class="card flush inset">${list.map(([k, v]) => `<button class="row" data-act="cat-edit" data-cat="${k}"><span class="bubble" style="--c:${v.color}">${icon(v.icon)}</span><span class="row-main"><b>${esc(v.name)}</b><small>${((n) => `${n} ${n === 1 ? 'movimiento' : 'movimientos'}`)(db.movements.filter((m) => m.cat === k).length)}</small></span><span class="chev">›</span></button>`).join('')}</div>` : '<p class="hint">Crea categorías de gasto a tu medida (Regalos, Coche, Gimnasio…). También desde cualquier gasto, al cambiar su categoría.</p>'}
+    <div class="actions"><button class="btn ghost" data-act="cat-new">${icon('plus')} Nueva categoría</button></div>`;
+}
+function catForm(d) {
+  state.catDraft = d;
+  openSheet(`<h2>${d.key ? 'Editar categoría' : 'Nueva categoría'}</h2>
+    <label class="field"><span>Nombre</span><input id="f-cname" type="text" maxlength="24" placeholder="Regalos, Coche, Gimnasio…" value="${esc(d.name || '')}" /></label>
+    <div class="field"><span>Icono</span><div class="emojis">${CUSTOM_ICONS.map((e) => `<button class="emoji ${e === d.icon ? 'on' : ''}" data-act="cat-icon" data-e="${e}" aria-label="${e}">${icon(e)}</button>`).join('')}</div></div>
+    <div class="field"><span>Color</span><div class="emojis">${CUSTOM_COLORS.map((c) => `<button class="swatch ${c === d.color ? 'on' : ''}" data-act="cat-color" data-c="${c}" style="--c:${c}" aria-label="Color ${c}"></button>`).join('')}</div></div>
+    <div class="actions"><button class="btn" data-act="cat-save">Guardar</button>${d.key ? `<button class="btn danger" data-act="cat-del" data-cat="${d.key}">Eliminar</button>` : ''}</div>
+    ${d.key ? '<p class="hint">Si la eliminas, sus gastos pasan a «Otros».</p>' : ''}`);
 }
 
 // ---------- palabras clave ----------
@@ -413,6 +430,8 @@ function settingsSheet() {
     <button class="row news-link" data-act="layout"><span class="bubble" style="--c:#4f8fd9">${icon('layout')}</span><span class="row-main"><b>Personalizar barra e Inicio</b><small>Ordena y oculta pestañas y tarjetas. También manteniendo pulsada la barra</small></span><span class="chev">›</span></button>
     <div class="seg three">${[['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Oscuro']].map(([k, l]) => `<button class="${(db.settings.theme || 'auto') === k ? 'on' : ''}" data-act="theme" data-t="${k}">${l}</button>`).join('')}</div>
     <label class="check"><input type="checkbox" data-act="hide-money" ${db.settings.hideMoney ? 'checked' : ''} /><span class="row-main"><b>Ocultar importes</b><small>Los difumina; también con el ojo de Inicio</small></span></label>
+    <h3>Tus categorías</h3>
+    ${customSection()}
     <h3>Palabras clave de categorías</h3>
     ${kwSection()}
     <h3>Bloqueo</h3>
@@ -906,8 +925,14 @@ function spendPeriods() {
 }
 function catTotals(movs) {
   const t = {};
-  for (const m of movs) if (m.amount < 0 && m.cat !== 'ahorro') { const c = (t[m.cat] ||= { total: 0, n: 0, movs: [] }); c.total -= m.amount; c.n++; c.movs.push(m); }
+  for (const m of movs) if (m.amount < 0 && m.cat !== 'ahorro' && counts(m)) { const c = (t[m.cat] ||= { total: 0, n: 0, movs: [] }); c.total -= m.amount; c.n++; c.movs.push(m); }
   return t;
+}
+function skipTxt(movs) {
+  const sk = movs.filter((m) => m.amount < 0 && !counts(m));
+  if (!sk.length) return '';
+  const t = -sk.reduce((a, m) => a + m.amount, 0);
+  return `<p class="hint">Además, ${eur(t)} en ${sk.length} ${sk.length === 1 ? 'gasto que no cuenta' : 'gastos que no cuentan'} en el mes (${sk.slice(0, 3).map((m) => esc(m.title)).join(', ')}${sk.length > 3 ? '…' : ''}). Siguen restando del saldo.</p>`;
 }
 function spending() {
   const head = `<header class="top"><h1>Gastos</h1></header>`;
@@ -939,6 +964,7 @@ function spending() {
   return head + `<div class="chips scroll">${chips}</div>` +
     (rows.length ? `<section class="card">${donut}</section><section class="card flush">${list}</section>
       ${prev ? '<p class="hint">▲▼ comparado con el periodo anterior.</p>' : ''}
+      ${skipTxt(per[i].movs)}
       <button class="btn ghost wide" data-act="budgets">${Object.keys(db.budgets).length ? 'Cambiar topes de gasto' : 'Poner topes de gasto'}</button>`
       : '<section class="card"><p class="hint">Sin gastos en este periodo.</p></section>');
 }
@@ -1017,7 +1043,7 @@ function addSheet(d) {
     <label class="field"><span>Importe (€)</span><input id="f-amount" type="text" inputmode="decimal" placeholder="0,00" value="${esc(d.amount || '')}" /></label>
     <label class="field"><span>Concepto</span><input id="f-title" type="text" placeholder="${d.kind === 'in' ? 'Me devolvieron…' : 'Café, mercado, propina…'}" value="${esc(d.title || '')}" /></label>
     <label class="field"><span>Fecha</span><input id="f-date" type="date" value="${d.date}" max="${todayIso()}" /></label>
-    <div class="catgrid">${cats.map(([k, v]) => `<button class="catopt ${k === d.cat ? 'on' : ''}" data-act="add-cat" data-cat="${k}"><span>${icon(v.icon)}</span>${v.name}</button>`).join('')}</div>
+    <div class="catgrid">${cats.map(([k, v]) => `<button class="catopt ${k === d.cat ? 'on' : ''}" data-act="add-cat" data-cat="${k}"><span>${icon(v.icon)}</span>${esc(v.name)}</button>`).join('')}${d.kind === 'out' ? `<button class="catopt new" data-act="cat-new" data-add="1"><span>${icon('plus')}</span>Nueva categoría</button>` : ''}</div>
     <div class="actions"><button class="btn" data-act="add-save">Guardar</button></div>`);
 }
 const addDraft = () => Object.assign(state.draft, { amount: $('#f-amount').value, title: $('#f-title').value, date: $('#f-date').value });
@@ -1364,6 +1390,37 @@ const ACTIONS = {
   'more-go': (el) => { closeSheet(); state.tab = el.dataset.tab; render(); window.scrollTo(0, 0); },
   news: newsSheet,
   mov: (el) => movSheet(db.movements.find((m) => m.id === el.dataset.id)),
+  skip: (el) => {
+    const m = db.movements.find((x) => x.id === el.dataset.id);
+    if (el.checked) m.skip = true; else delete m.skip;
+    save(); render();
+    toast(m.skip ? 'No cuenta en el mes. Sigue en el saldo.' : 'Vuelve a contar en el mes.');
+  },
+  'cat-new': (el) => {
+    if (el.dataset.add) addDraft();
+    const n = Object.values(CATS).filter((v) => v.custom).length;
+    catForm({ icon: 'tag', color: CUSTOM_COLORS[n % CUSTOM_COLORS.length], mov: el.dataset.mov, add: !!el.dataset.add });
+  },
+  'cat-edit': (el) => { const v = CATS[el.dataset.cat]; catForm({ key: el.dataset.cat, name: v.name, icon: v.icon, color: v.color }); },
+  'cat-icon': (el) => { state.catDraft.icon = el.dataset.e; sheet.querySelectorAll('[data-act="cat-icon"]').forEach((b) => b.classList.toggle('on', b === el)); },
+  'cat-color': (el) => { state.catDraft.color = el.dataset.c; sheet.querySelectorAll('.swatch').forEach((b) => b.classList.toggle('on', b === el)); },
+  'cat-save': () => {
+    const d = state.catDraft;
+    const name = $('#f-cname').value.replace(/[<>&"]/g, '').trim();
+    if (!name) return toast('Ponle un nombre.');
+    if (Object.entries(CATS).some(([k, v]) => k !== d.key && plain(v.name) === plain(name))) return toast('Ya hay una categoría con ese nombre.');
+    if (d.key) { editCustomCat(d.key, { name, icon: d.icon, color: d.color }); save(); render(); settingsSheet(); return toast('Categoría guardada.'); }
+    const key = addCustomCat({ name, icon: d.icon, color: d.color });
+    save();
+    if (d.mov) return ACTIONS.setcat({ dataset: { id: d.mov, cat: key } });
+    if (d.add) { state.draft.cat = key; return addSheet(state.draft); }
+    render(); settingsSheet(); toast('Categoría creada.');
+  },
+  'cat-del': (el) => {
+    const k = el.dataset.cat, name = CATS[k].name;
+    withUndo(`Categoría «${name}» eliminada.`, () => deleteCustomCat(k));
+    settingsSheet();
+  },
   setcat: (el) => {
     const id = el.dataset.id, cat = el.dataset.cat;
     const cur = db.movements.find((x) => x.id === id);

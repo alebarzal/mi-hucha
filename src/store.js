@@ -20,7 +20,46 @@ export const CATS = {
   otros: { name: 'Otros', icon: 'box', color: '#8d8f96' },
 };
 
-const PET = /zooplus|tiendanimal|kiwoko|veterinari|protectora/i;
+const BUILT_IN = new Set(Object.keys(CATS));
+
+// Categorías de gasto creadas por el usuario: { c_xxx: { name, icon, color } }.
+export const CUSTOM_ICONS = ['tag', 'gift', 'car', 'globe', 'laptop', 'grad', 'sun', 'diamond', 'cat', 'target', 'suitcase', 'card', 'receipt', 'bolt', 'calendar', 'home', 'bag', 'gamepad', 'utensils', 'pill'];
+export const CUSTOM_COLORS = ['#e0863a', '#d9577a', '#8a6fd1', '#d1a13a', '#3fae8c', '#5b7fe0', '#4aa3c7', '#c76f5a', '#b07a4a', '#7c8a99'];
+function applyCustomCats(d) {
+  for (const k of Object.keys(CATS)) if (!BUILT_IN.has(k)) delete CATS[k];
+  const extra = d.customCats || {};
+  // «Otros» siempre al final.
+  const otros = CATS.otros;
+  delete CATS.otros;
+  for (const [k, v] of Object.entries(extra)) CATS[k] = { ...v, custom: true };
+  CATS.otros = otros;
+}
+export function addCustomCat({ name, icon, color }) {
+  const key = 'c_' + Date.now().toString(36);
+  db.customCats = { ...(db.customCats || {}), [key]: { name, icon, color } };
+  applyCustomCats(db);
+  return key;
+}
+export function editCustomCat(key, v) {
+  db.customCats[key] = { ...db.customCats[key], ...v };
+  applyCustomCats(db);
+}
+// Al borrar una categoría propia, sus gastos vuelven a «Otros».
+export function deleteCustomCat(key) {
+  for (const m of db.movements) if (m.cat === key) m.cat = 'otros';
+  for (const [t, c] of Object.entries(db.rules || {})) if (c === key) delete db.rules[t];
+  delete db.budgets[key];
+  if (db.settings.budgetMonthly) delete db.settings.budgetMonthly[key];
+  if (db.catKeywords) { delete db.catKeywords[key]; setKeywords(db.catKeywords); }
+  delete db.customCats[key];
+  applyCustomCats(db);
+}
+
+// Movimientos marcados como «no cuentan en el mes» (un regalo, algo puntual): siguen en el saldo
+// y en la lista de movimientos, pero no en lo gastado/cobrado del periodo ni en los topes.
+export const counts = (m) => !m.skip;
+
+const PET =/zooplus|tiendanimal|kiwoko|veterinari|protectora/i;
 const RULES = [
   [PET, 'mascota'], // antes que Salud: «Clínica Veterinaria» no es una clínica para ti
   [/mercadona|leclerc|\bdia\b|carrefour|lidl|aldi|alcampo|market|gadis|froiz|eroski|consum|supermerc/i, 'super'],
@@ -59,9 +98,10 @@ export function guessCat(m, rules = {}) {
   return 'otros';
 }
 
-const empty = () => ({ account: { holder: '', iban: '', balance: null, balanceDate: null }, movements: [], payslips: [], goals: [], trips: [], rules: {}, budgets: {}, catKeywords: {}, settings: { savePct: 20 } });
+const empty = () => ({ account: { holder: '', iban: '', balance: null, balanceDate: null }, movements: [], payslips: [], goals: [], trips: [], rules: {}, budgets: {}, catKeywords: {}, customCats: {}, settings: { savePct: 20 } });
 
 export let db = load();
+applyCustomCats(db);
 setKeywords(db.catKeywords);
 
 function load() {
@@ -111,14 +151,19 @@ export function mergeBank(d, bank) {
   for (const m of bank.movements) {
     if (seen.has(m.id)) continue;
     seen.add(m.id);
-    d.movements.push({ ...m, cat: guessCat(m, d.rules), ord: stamp * 1000 - m.ord });
+    const n = { ...m, cat: guessCat(m, d.rules), ord: stamp * 1000 - m.ord };
+    d.movements.push(n);
     added++;
-    fresh.push(m);
+    fresh.push(n);
   }
-  // El dato del extracto sustituye al aviso provisional del banco.
+  // El dato del extracto sustituye al aviso provisional del banco (y hereda lo que marcaste en él).
   for (const m of fresh) {
     const i = d.movements.findIndex((p) => p.pending && Math.abs(p.amount - m.amount) < 0.005 && Math.abs(dayDiff(p.date, m.date)) <= 4);
-    if (i >= 0) d.movements.splice(i, 1);
+    if (i < 0) continue;
+    const p = d.movements[i];
+    if (p.skip) m.skip = true;
+    if (p.catSet) { m.cat = p.cat; m.catSet = true; }
+    d.movements.splice(i, 1);
   }
   sortMovs(d);
   if (bank.balanceDate && (!d.settings.lastImport || bank.balanceDate > d.settings.lastImport)) d.settings.lastImport = bank.balanceDate;
@@ -162,8 +207,8 @@ export function addPending(m) {
   return 'added';
 }
 
-export function replaceDb(next) { db = upgrade110({ ...empty(), ...next }); setKeywords(db.catKeywords); save(); }
-export function resetDb() { db = empty(); save(); }
+export function replaceDb(next) { db = upgrade110({ ...empty(), ...next }); applyCustomCats(db); setKeywords(db.catKeywords); save(); }
+export function resetDb() { db = empty(); applyCustomCats(db); save(); }
 
 // ---------- cálculos ----------
 export const todayIso = () => {
@@ -188,11 +233,13 @@ export function periods() {
   }
   for (const p of list) {
     p.movs = db.movements.filter((m) => m.date >= p.from && (!p.to || m.date < p.to));
-    p.income = p.movs.filter((m) => m.amount > 0).reduce((a, m) => a + m.amount, 0);
-    p.spent = -p.movs.filter((m) => m.amount < 0 && m.cat !== 'ahorro').reduce((a, m) => a + m.amount, 0);
+    const c = p.movs.filter(counts);
+    p.income = c.filter((m) => m.amount > 0).reduce((a, m) => a + m.amount, 0);
+    p.spent = -c.filter((m) => m.amount < 0 && m.cat !== 'ahorro').reduce((a, m) => a + m.amount, 0);
     p.saved = p.income - p.spent;
+    p.skipped = -p.movs.filter((m) => !counts(m) && m.amount < 0).reduce((a, m) => a + m.amount, 0);
     p.byCat = {};
-    for (const m of p.movs) if (m.amount < 0) p.byCat[m.cat] = (p.byCat[m.cat] || 0) - m.amount;
+    for (const m of c) if (m.amount < 0) p.byCat[m.cat] = (p.byCat[m.cat] || 0) - m.amount;
   }
   return list.reverse();
 }
@@ -209,7 +256,7 @@ export function nextPayday() {
 
 // Gasto de una categoría en un mes natural (AAAA-MM).
 export function monthSpent(cat, ym = todayIso().slice(0, 7)) {
-  return -db.movements.filter((m) => m.amount < 0 && m.cat === cat && m.date.startsWith(ym)).reduce((a, m) => a + m.amount, 0);
+  return -db.movements.filter((m) => m.amount < 0 && counts(m) && m.cat === cat && m.date.startsWith(ym)).reduce((a, m) => a + m.amount, 0);
 }
 
 // Estado de un tope: por mes natural o desde la última nómina.
