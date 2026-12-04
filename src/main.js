@@ -796,7 +796,9 @@ async function checkUpdate(el) {
     const rel = await r.json();
     const apk = (rel.assets || []).find((a) => a.name.endsWith('.apk'));
     if (!apk) return toast('La última versión aún se está preparando. Prueba en unos minutos.');
-    db.settings.updAvail = rel.target_commitish; db.settings.updCheckAt = Date.now(); save();
+    db.settings.updAvail = rel.target_commitish; db.settings.updCheckAt = Date.now();
+    db.settings.updNotes = (rel.body || '').replace(/^Compilada a partir de \w+: /, '').slice(0, 200);
+    save();
     if (__BUILD_SHA__ && rel.target_commitish === __BUILD_SHA__) return toast('Ya tienes la última versión ✓');
     const d = new Date(rel.published_at);
     const when = `${d.getDate()} ${MES[d.getMonth()]} a las ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -815,7 +817,9 @@ ${rel.body || ''}
     const bar = progressBox();
     const sub = await Upd.addListener('progress', (p) => bar.set(p.done, p.total));
     try {
-      await Upd.install({ url: apk.browser_download_url });
+      // El enlace de la API es único para este archivo: el de «latest» puede dar unos minutos
+      // el APK anterior justo después de publicar, y se reinstalaba la misma versión en bucle.
+      await Upd.install({ url: apk.url || apk.browser_download_url });
       bar.finish();
     } catch (e) { bar.close(); throw e; } finally { sub.remove(); }
   } catch (e) {

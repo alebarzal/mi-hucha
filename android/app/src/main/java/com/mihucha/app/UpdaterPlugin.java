@@ -4,7 +4,10 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import androidx.core.content.FileProvider;
+import androidx.core.content.pm.PackageInfoCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -46,7 +49,16 @@ public class UpdaterPlugin extends Plugin {
                 File dir = new File(getContext().getCacheDir(), "update");
                 dir.mkdirs();
                 File apk = new File(dir, "MiHucha.apk");
+                apk.delete();
                 download(url, apk);
+                // Solo se abre el instalador si lo descargado es más nuevo que lo instalado.
+                PackageManager pm = getContext().getPackageManager();
+                PackageInfo got = pm.getPackageArchiveInfo(apk.getPath(), 0);
+                if (got == null) throw new Exception("la descarga llegó incompleta. Vuelve a intentarlo");
+                PackageInfo cur = pm.getPackageInfo(getContext().getPackageName(), 0);
+                if (PackageInfoCompat.getLongVersionCode(got) <= PackageInfoCompat.getLongVersionCode(cur)) {
+                    throw new Exception("GitHub aún da la versión " + got.versionName + ", que ya tienes. Prueba otra vez en unos minutos");
+                }
                 // Un momento para que la app enseñe la animación de «lista» antes del instalador.
                 Thread.sleep(1100);
                 Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", apk);
@@ -56,7 +68,7 @@ public class UpdaterPlugin extends Plugin {
                 getContext().startActivity(i);
                 call.resolve();
             } catch (Exception e) {
-                call.reject("No se pudo descargar: " + e.getMessage());
+                call.reject("No se pudo actualizar: " + e.getMessage());
             }
         }).start();
     }

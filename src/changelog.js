@@ -2,6 +2,12 @@
 // La primera entrada es la versión actual; añade una nueva arriba en cada versión.
 export const CHANGELOG = [
   {
+    v: '1.22',
+    date: '2026-12-04',
+    items: [
+      ['download', 'Actualizar sin bucles', 'La app descarga siempre el archivo exacto de la versión nueva y comprueba que es más nueva antes de abrir el instalador. Si GitHub aún da la anterior, te lo dice en vez de reinstalarla.'],
+    ],
+  },  {
     v: '1.21',
     date: '2026-12-04',
     items: [
