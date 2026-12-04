@@ -205,13 +205,29 @@ export function editMov(id, { date, title, amount, cat }) {
 
 // Movimiento provisional creado a partir de un aviso del banco.
 export function addPending(m) {
-  const dup = db.movements.find((x) => x.id === m.id || (x.pending && Math.abs(x.amount - m.amount) < 0.005 && Math.abs(x.time - m.time) < 180000));
+  const same = (x) => x.pending && Math.abs(x.amount - m.amount) < 0.005;
+  // También cuenta como el mismo pago una retención que apuntaste a mano ese día.
+  const dup = db.movements.find((x) => x.id === m.id || (same(x) && Math.abs(x.time - m.time) < 180000))
+    || (m.hold === true && db.movements.find((x) => same(x) && x.id.startsWith('h-') && x.date === m.date));
   if (dup) {
     if (m.geo && !dup.geo) dup.geo = m.geo;
+    // Dos avisos del mismo pago: si alguno dice «retención», lo es; si no, el del banco dice que va directo.
+    if (dup.id !== m.id && !dup.holdSet) {
+      if (m.hold === true) dup.hold = true;
+      else if (m.hold === false && dup.hold !== true) dup.hold = false;
+    }
     // El banco manda a veces dos avisos del mismo movimiento: nos quedamos con el más detallado.
     if (dup.id === m.id || (m.score ?? 0) <= (dup.score ?? (dup.generic ? 0 : 4))) return false;
     Object.assign(dup, { title: m.title, desc: m.desc, note: m.note, raw: m.raw, generic: m.generic, score: m.score, geo: dup.geo || m.geo, cat: dup.catSet ? dup.cat : guessCat(m, db.rules) });
     return 'merged';
+  }
+  // «Tu saldo ha cambiado» días después de una retención del mismo importe: se ha consolidado.
+  if (m.saldo && m.amount < 0) {
+    const r = db.movements.find((x) => x.pending && x.hold === true && !x.holdDone && Math.abs(x.amount - m.amount) < 0.005 && m.time - (x.time || 0) > 180000 && m.time - (x.time || 0) < 20 * 864e5);
+    if (r) {
+      Object.assign(r, { holdDone: true, holdUntil: m.date < r.date ? r.date : m.date });
+      return 'consolidated';
+    }
   }
   db.movements.push({ ...m, cat: guessCat(m, db.rules), ord: m.time * 1000 });
   sortMovs(db);
@@ -222,18 +238,17 @@ export function addPending(m) {
 // Como en la app del banco: un pago con tarjeta queda retenido unos días (el Santander
 // pone la consolidación 8 días después de la compra) y luego pasa a ser un movimiento normal.
 export const HOLD_DAYS = 8;
-const NO_HOLD = /bizum|transferencia|cajero|retirada|reintegro/i;
 export function addDays(iso, n) {
   const d = toDate(iso);
   d.setDate(d.getDate() + n);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 // Fecha de consolidación de un gasto pendiente de extracto, o null si no es una retención.
+// Solo es retención si el banco lo dijo («Retención en tu tarjeta») o la marcaste tú:
+// «Has hecho un pago con tarjeta» y «Tu saldo ha cambiado» van directos al saldo real.
 export function holdDate(m) {
-  if (!m.pending || m.amount >= 0 || m.hold === false) return null;
-  if (m.holdUntil) return m.holdUntil;
-  if (m.hold || !NO_HOLD.test(`${m.note || ''} ${m.desc || ''} ${m.title || ''}`)) return addDays(m.date, HOLD_DAYS);
-  return null;
+  if (!m.pending || m.amount >= 0 || m.hold !== true) return null;
+  return m.holdUntil || addDays(m.date, HOLD_DAYS);
 }
 // Sigue retenido hasta el día de consolidación incluido.
 export const isHeld = (m, today = todayIso()) => { const h = holdDate(m); return !!h && !m.holdDone && h >= today; };

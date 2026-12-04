@@ -4,12 +4,17 @@
 // Formatos reales del Santander (nov 2026):
 //   "¡Tu saldo ha cambiado!"  ·  "Ha habido un movimiento de -0.5 EUR en tu cuenta **1234. Pulsa aquí para ver el detalle"
 //   "¡BIZUM recibido!"        ·  "Nombre Apellido A. B. te ha enviado un BIZUM de 0.50 EUR por h. Pulsa para +info"
+// (dic 2026):
+//   "Retención en tu tarjeta"        ·  "Se ha realizado una retención de 83.07 EUR en LECLERC SALAMAN con tu tarjeta **5338. …"
+//   "¡Has hecho un pago con tarjeta!" ·  "Has pagado 97.68 EUR en  con tu tarjeta **5338. …"   (va directo, sin retención)
+// «Tu saldo ha cambiado» llega cuando el movimiento ya está en el saldo real: con el pago directo
+// o cuando se consolida una retención.
 
 const AMOUNT = /(-\s?)?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s?(?:€|eur\b|euros?\b)/i;
 const SECRET = /clave|c[oó]digo|firma|\botp\b|caduca|verifica|autoriza(?:r|ci[oó]n)|no compartas/i;
 const NOT_MONEY_MOVE = /saldo disponible|l[ií]mite|oferta|pr[eé]stamo|preconcedid|sorteo|descuento|hasta \d|desde \d|consigue|gana /i;
 const INCOME = /has recibido|recibid[oa]|te ha enviado|te han enviado|ingreso|abono|n[oó]mina|devoluci[oó]n|reembolso|transferencia a tu favor/i;
-const EXPENSE = /compra|pago|pagado|cargo|has enviado|enviado a|retirada|reintegro|recibo|adeudo|transferencia emitida/i;
+const EXPENSE = /retenci[oó]n|compra|pago|pagado|cargo|has enviado|enviado a|retirada|reintegro|recibo|adeudo|transferencia emitida/i;
 const GENERIC = /movimiento de/i;
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -61,12 +66,13 @@ export function parseNoti({ title = '', text = '', time, pkg = '' }) {
   if (/^(con|tu|su)\b|tarjeta|\*\*\d/i.test(who)) who = '';
   who = titleCase(who);
   const card = /tarjeta/i.test(all) && !income;
+  const retention = !income && /retenci[oó]n/i.test(all);
   if (bizum && (k = text.match(/(?:eur|€|euros?)\s+por\s+(.+?)(?:\.\s|\.$|$)/i))) concept = k[1].trim();
 
   const stamp = time || Date.now();
   const d = new Date(stamp);
   const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  const kind = bizum ? (income ? 'Bizum recibido' : 'Bizum enviado') : card ? 'Pago con tarjeta' : 'Aviso del banco';
+  const kind = bizum ? (income ? 'Bizum recibido' : 'Bizum enviado') : retention ? 'Retención con tarjeta' : card ? 'Pago con tarjeta' : 'Aviso del banco';
   return {
     id: `n-${stamp}-${Math.round(value * 100)}`,
     date, valueDate: date,
@@ -77,7 +83,10 @@ export function parseNoti({ title = '', text = '', time, pkg = '' }) {
     amount: income ? value : -value,
     balance: null,
     pending: true,
+    // Retenido hasta consolidar (true), ya en el saldo real (false) o sin saberlo (aviso de Wallet).
+    hold: retention ? true : wallet && !generic ? undefined : false,
     generic: generic || !who,
+    saldo: generic,
     // Cuánta información trae el aviso: de dos avisos del mismo pago se queda el de mayor puntuación.
     score: (who ? 4 : 0) + (bizum || card ? 2 : 0) + (concept ? 1 : 0),
     time: stamp,

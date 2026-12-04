@@ -2,6 +2,14 @@
 // La primera entrada es la versión actual; añade una nueva arriba en cada versión.
 export const CHANGELOG = [
   {
+    v: '1.21',
+    date: '2026-12-04',
+    items: [
+      ['bell', 'Retención o pago directo, solo', 'La app lo sabe por el aviso del banco: «Retención en tu tarjeta» va a Retenciones; «Has hecho un pago con tarjeta» y «Tu saldo ha cambiado» van directos al saldo real. Cuando se consolida una retención, sale de Retenciones sola.'],
+      ['check', 'Revisa si está al día', 'Al abrir la app repasa los avisos del banco que siguen en la barra de notificaciones y los que leyó antes, y recupera los que faltaban. También desde Ajustes → «Revisar avisos ahora».'],
+    ],
+  },
+  {
     v: '1.20',
     date: '2026-12-04',
     items: [

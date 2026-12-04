@@ -532,7 +532,7 @@ function settingsSheet() {
       <div class="actions"><button class="btn ghost" data-act="lock-on">Activar bloqueo</button></div>`}
     <h3>Avisos del banco</h3>
     ${!Noti ? '<p class="hint">Disponible en la app del móvil: apunta al momento los pagos y cobros que te notifica el banco.</p>'
-    : native.noti ? '<p class="hint">Activado ✓ Los pagos y cobros que te notifique el banco aparecen al momento como «pendientes» y se sustituyen por el dato real al importar el extracto.</p>'
+    : native.noti ? `<p class="hint">Activado ✓ Los pagos y cobros que te notifique el banco aparecen al momento como «pendientes» y se sustituyen por el dato real al importar el extracto. Las retenciones de tarjeta van a «Retenciones» hasta que se consolidan.</p>${notiCheckTxt()}<div class="actions"><button class="btn ghost" data-act="noti-check">Revisar avisos ahora</button></div>`
     : `<p class="hint">Deja que la app lea las notificaciones de tu banco para apuntar cada pago al momento. Solo guarda los avisos con un importe y nada sale del móvil.</p>
       <div class="actions"><button class="btn ghost" data-act="noti-perm">Dar permiso</button></div>
       <p class="hint">Si Android muestra «Mi Hucha» en gris: Ajustes del móvil → Aplicaciones → Mi Hucha → menú ⋮ → «Permitir ajustes restringidos», y vuelve a intentarlo.</p>`}
@@ -921,24 +921,65 @@ function notiDiag() {
   return `<p class="hint"><b>Diagnóstico.</b> Notificaciones de apps de banco vistas: ${native.seen}${native.lastSeen ? ' (última: ' + hhmm(native.lastSeen) + ')' : ''}. ${native.seen ? '' : 'Si sigue en 0 después de recibir un aviso del banco, Android no se los está pasando a la app.'}</p>
     ${log.map((l) => `<div class="diag"><small>${hhmm(l.time)} · <b>${esc(l.res)}</b>${l.geo ? ' · ' + esc(l.geo) : ''}</small><span>${esc(l.text)}</span></div>`).join('')}`;
 }
-async function takeNotis() {
+function notiCheckTxt() {
+  const t = db.settings.notiChecked;
+  if (!t) return '';
+  return `<p class="hint">Última revisión: ${hhmm(t)} · ${(db.notiRaw || []).length} avisos guardados${db.settings.notiShade ? `, ${db.settings.notiShade} en la barra de notificaciones` : ''}.</p>`;
+}
+// ¿Ya está en un extracto importado? (para no repetir un aviso antiguo que se revisa otra vez)
+const inExtract = (m) => db.movements.some((x) => !x.pending && !x.manual && Math.abs(x.amount - m.amount) < 0.005 && dayDiff(m.date, x.date) >= -1 && dayDiff(m.date, x.date) <= HOLD_DAYS + 4);
+const RES_TXT = { added: 'apuntado', merged: 'unido a otro aviso', consolidated: 'retención consolidada', old: 'ya estaba en el extracto' };
+
+// Procesa avisos del banco. Además de los nuevos, revisa los que siguen en la barra de
+// notificaciones y el historial guardado: así se recupera lo que se perdió o se leyó mal antes.
+async function takeNotis({ scan = false, manual = false } = {}) {
   if (!Noti) return;
-  const { items } = await Noti.take();
-  let n = 0;
-  if (!items?.length) return nameGeos();
-  const log = db.notiLog || [];
-  for (const it of items) {
-    const m = parseNoti(it);
-    if (!m.skip && it.lat != null) m.geo = { lat: it.lat, lon: it.lon, acc: it.acc, age: it.locAge, fresh: it.fresh };
-    const res = m.skip ? 'ignorado: ' + m.skip : addPending(m);
-    if (res === 'added') n++;
-    log.unshift({ time: it.time, text: (it.title + ' · ' + it.text).slice(0, 160), res: res === 'added' ? 'apuntado' : res === 'merged' ? 'unido a otro aviso' : res || 'repetido', geo: it.geoState });
+  const fresh = (await Noti.take().catch(() => ({})))?.items || [];
+  const shade = scan ? (await Noti.active?.().catch(() => ({})))?.items || [] : [];
+  // Cada 5 s solo se miran los nuevos; la revisión completa, al abrir la app o a mano.
+  if (!scan && !fresh.length) return nameGeos();
+  const now = Date.now();
+  const key = (it) => `${it.time}|${it.title}|${it.text}`;
+  // Historial de avisos en bruto (60 días): se vuelve a leer cuando mejora el lector.
+  const raw = new Map((db.notiRaw || []).filter((r) => now - r.time < 60 * 864e5).map((r) => [key(r), r]));
+  const isNew = new Set();
+  for (const it of [...fresh, ...shade]) {
+    const k = key(it);
+    if (!raw.has(k)) { raw.set(k, { pkg: it.pkg, title: it.title, text: it.text, time: it.time }); }
+    if (fresh.includes(it)) isNew.add(k);
   }
-  db.notiLog = log.slice(0, 12);
-  save(); render();
+  const done = db.notiDone || {};
+  for (const [id, t] of Object.entries(done)) if (now - t > 90 * 864e5) delete done[id];
+  const geoOf = new Map(fresh.filter((it) => it.lat != null).map((it) => [key(it), it]));
+  const log = db.notiLog || [];
+  let n = 0, fixed = 0, changed = fresh.length > 0;
+  for (const it of [...raw.values()].sort((a, b) => a.time - b.time)) {
+    const k = key(it);
+    const m = parseNoti(it);
+    if (m.skip) {
+      if (isNew.has(k)) log.unshift({ time: it.time, text: (it.title + ' · ' + it.text).slice(0, 160), res: 'ignorado: ' + m.skip, geo: geoOf.get(k)?.geoState });
+      continue;
+    }
+    if (done[m.id]) continue;
+    const g = geoOf.get(k);
+    if (g) m.geo = { lat: g.lat, lon: g.lon, acc: g.acc, age: g.locAge, fresh: g.fresh };
+    // Un aviso de antes que no se había apuntado: si ya está en el extracto, no se repite.
+    const res = !isNew.has(k) && inExtract(m) ? 'old' : addPending(m);
+    done[m.id] = it.time;
+    if (res && res !== 'old') changed = true;
+    if (res === 'added') { n++; if (!isNew.has(k)) fixed++; }
+    if (isNew.has(k) || res === 'added' || res === 'consolidated') log.unshift({ time: it.time, text: (it.title + ' · ' + it.text).slice(0, 160), res: (RES_TXT[res] || 'repetido') + (isNew.has(k) ? '' : ' (revisado)'), geo: g?.geoState });
+  }
+  db.notiRaw = [...raw.values()].sort((a, b) => b.time - a.time).slice(0, 200);
+  db.notiDone = done;
+  db.notiLog = log.sort((a, b) => b.time - a.time).slice(0, 12);
+  db.settings.notiChecked = now;
+  db.settings.notiShade = shade.length;
+  save();
+  if (changed) render();
   nameGeos();
-  if (!n) return;
-  toast(n === 1 ? '1 aviso del banco añadido.' : `${n} avisos del banco añadidos.`);
+  if (n) toast(fixed ? `${n} ${n === 1 ? 'aviso añadido' : 'avisos añadidos'}, ${fixed} ${fixed === 1 ? 'recuperado' : 'recuperados'} al revisar los avisos.` : n === 1 ? '1 aviso del banco añadido.' : `${n} avisos del banco añadidos.`);
+  else if (manual) toast(`Al día: revisados ${raw.size} avisos, no falta ninguno.`);
 }
 
 // Pone nombre (ciudad y calle) a las ubicaciones guardadas; si no hay red, se reintenta al abrir.
@@ -1489,6 +1530,11 @@ const ACTIONS = {
   news: newsSheet,
   mov: (el) => movSheet(db.movements.find((m) => m.id === el.dataset.id)),
   holds: holdsSheet,
+  'noti-check': async () => {
+    await refreshNative().catch(() => {});
+    await takeNotis({ scan: true, manual: true }).catch(() => toast('No se pudieron revisar los avisos.'));
+    if (!sheet.hidden) settingsSheet();
+  },
   'hold-new': () => holdForm(),
   'hold-save': () => {
     const amount = parseNum($('#f-hamount').value);
@@ -1508,21 +1554,20 @@ const ACTIONS = {
     const m = db.movements.find((x) => x.id === el.dataset.id);
     const v = $('#f-hold').value;
     if (!v || v < m.date) return toast('Elige una fecha a partir del día de la compra.');
-    Object.assign(m, { hold: true, holdUntil: v });
+    Object.assign(m, { hold: true, holdSet: true, holdUntil: v });
     delete m.holdDone;
     save(); render(); movSheet(m);
     toast(`Se consolida el ${dateY(v)}.`);
   },
   'hold-done': (el) => {
     const m = db.movements.find((x) => x.id === el.dataset.id);
-    Object.assign(m, { hold: true, holdDone: true, holdUntil: todayIso() });
+    Object.assign(m, { hold: true, holdSet: true, holdDone: true, holdUntil: todayIso() });
     save(); render(); movSheet(m);
     toast('Consolidado. Ya no aparece en Retenciones.');
   },
   'hold-on': (el) => {
     const m = db.movements.find((x) => x.id === el.dataset.id);
-    m.hold = true;
-    m.holdUntil = addDays(m.date, HOLD_DAYS);
+    Object.assign(m, { hold: true, holdSet: true, holdUntil: addDays(m.date, HOLD_DAYS) });
     save(); render(); movSheet(m);
   },
   skip: (el) => {
@@ -1679,13 +1724,13 @@ render();
 maybeShowNews();
 autoCheckUpdate();
 scheduleReminders();
-refreshNative().then(() => { if (!lockEl.hidden) drawLock(); tryBio(); takeNotis().catch(console.error); });
+refreshNative().then(() => { if (!lockEl.hidden) drawLock(); tryBio(); takeNotis({ scan: true }).catch(console.error); });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
   if (db.settings.lock && lockEl.hidden && hiddenAt && Date.now() - hiddenAt > 60000) { lockNow(); tryBio(); }
   if (hiddenAt && Date.now() - hiddenAt > 30 * 60e3) updShown = '';
   autoCheckUpdate();
-  refreshNative().then(() => takeNotis()).catch(console.error);
+  refreshNative().then(() => takeNotis({ scan: true })).catch(console.error);
 });
 setInterval(() => { if (!document.hidden) takeNotis().catch(() => {}); }, 5000);
 

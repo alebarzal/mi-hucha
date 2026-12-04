@@ -74,6 +74,17 @@ public class BankNotiPlugin extends Plugin {
         call.resolve(r);
     }
 
+    @PluginMethod
+    public void active(PluginCall call) {
+        JSObject r = new JSObject();
+        try {
+            r.put("items", new JSArray(BankListener.active().toString()));
+        } catch (Exception e) {
+            r.put("items", new JSArray());
+        }
+        call.resolve(r);
+    }
+
     // ---------- ubicación ----------
     private boolean hasLocation() {
         return BankListener.granted(getContext(), Manifest.permission.ACCESS_FINE_LOCATION)

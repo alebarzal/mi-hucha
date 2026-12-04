@@ -34,21 +34,59 @@ public class BankListener extends NotificationListenerService {
         "revolut", "n26", "wise", "bizum", "walletnfcrel", "samsung.android.spay", "paypal"
     };
     private static final Pattern MONEY = Pattern.compile("\\d\\s?(€|eur\\b|euros?\\b)", Pattern.CASE_INSENSITIVE);
+    private static volatile BankListener instance;
+
+    @Override
+    public void onListenerConnected() { instance = this; }
+
+    @Override
+    public void onListenerDisconnected() { if (instance == this) instance = null; }
+
+    // Título y texto de un aviso del banco con importe, o null si no lo es.
+    private String[] read(StatusBarNotification sbn) {
+        if (sbn == null || !isBank(sbn.getPackageName())) return null;
+        Notification n = sbn.getNotification();
+        if (n == null || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return null;
+        Bundle x = n.extras;
+        if (x == null) return null;
+        String title = str(x.getCharSequence(Notification.EXTRA_TITLE));
+        String t = str(x.getCharSequence(Notification.EXTRA_BIG_TEXT));
+        if (t.isEmpty()) t = str(x.getCharSequence(Notification.EXTRA_TEXT));
+        if (!MONEY.matcher(title + " " + t).find()) return null;
+        return new String[] {title, t};
+    }
+
+    // Avisos del banco que siguen en la barra de notificaciones, para revisar si falta alguno.
+    static JSONArray active() {
+        JSONArray out = new JSONArray();
+        BankListener l = instance;
+        if (l == null) return out;
+        try {
+            StatusBarNotification[] all = l.getActiveNotifications();
+            if (all == null) return out;
+            for (StatusBarNotification sbn : all) {
+                String[] r = l.read(sbn);
+                if (r == null) continue;
+                JSONObject o = new JSONObject();
+                o.put("pkg", sbn.getPackageName());
+                o.put("title", r[0]);
+                o.put("text", r[1]);
+                o.put("time", sbn.getPostTime());
+                out.put(o);
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
 
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
         try {
             if (sbn == null || !isBank(sbn.getPackageName())) return;
             seen(this);
-            Notification n = sbn.getNotification();
-            if (n == null || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
-            Bundle x = n.extras;
-            if (x == null) return;
-            final String title = str(x.getCharSequence(Notification.EXTRA_TITLE));
-            String t = str(x.getCharSequence(Notification.EXTRA_BIG_TEXT));
-            if (t.isEmpty()) t = str(x.getCharSequence(Notification.EXTRA_TEXT));
-            final String text = t;
-            if (!MONEY.matcher(title + " " + text).find()) return;
+            String[] r = read(sbn);
+            if (r == null) return;
+            final String title = r[0];
+            final String text = r[1];
             final String pkg = sbn.getPackageName();
             final long time = sbn.getPostTime();
             final Context ctx = getApplicationContext();
