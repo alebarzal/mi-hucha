@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import { CATS, CUSTOM_ICONS, CUSTOM_COLORS, addCustomCat, editCustomCat, deleteCustomCat, skippedAmt, countedAmt, db, save, mergeBank, addManual, editMov, addPending, budgetUse, setKeywords, kwMatch, replaceDb, resetDb, periods, paydays, nextPayday, goalsTotal, todayIso, toDate, dayDiff, holds, holdDate, isHeld, addHold, addDays, HOLD_DAYS } from './store.js';
+import { CATS, CUSTOM_ICONS, CUSTOM_COLORS, addCustomCat, editCustomCat, deleteCustomCat, skippedAmt, countedAmt, db, save, mergeBank, addManual, editMov, addPending, budgetUse, setKeywords, kwMatch, replaceDb, resetDb, periods, paydays, nextPayday, goalsTotal, todayIso, toDate, dayDiff, holds, holdDate, isHeld, addHold, addDays, HOLD_DAYS, syncHolds } from './store.js';
 import { detectType, parseBank, parsePayslip, describe } from './parser.js';
+import { parseHoldsShot } from './holdsocr.js';
 import { forecast, LIMIT_ONE_PAYER, LIMIT_TWO_PAYERS, SECOND_PAYER_MIN } from './tax.js';
 import { parseNoti } from './noti.js';
 import { CHANGELOG } from './changelog.js';
@@ -430,7 +431,8 @@ function holdsSheet() {
     <p class="hold-total">Total: <b>${eur(holdsTotal(list))}</b></p>
     ${body || '<p class="hint">No tienes pagos retenidos ahora mismo.</p>'}
     <p class="hint hold-info">Las <b>retenciones</b> son pagos con tarjeta que el banco aún no ha confirmado. Ya restan del saldo disponible y, unos ${HOLD_DAYS} días después de la compra, se consolidan y pasan a ser un movimiento normal. Al importar el extracto se sustituyen por el movimiento real.</p>
-    <div class="actions"><button class="btn ghost" data-act="hold-new">${icon('plus')} Añadir retención</button></div>`);
+    <p class="hint">¿No cuadra con el banco? Haz una captura de «Retenciones» en su app e impórtala aquí (o compártela con Mi Hucha): la app las lee y las pone al día.</p>
+    <div class="actions"><button class="btn" data-act="import">${icon('download')} Importar captura</button><button class="btn ghost" data-act="hold-new">${icon('plus')} A mano</button></div>`);
 }
 function holdForm(d = { date: todayIso() }) {
   openSheet(`<h2>Añadir retención</h2><p class="hint">Copia lo que ves en «Retenciones» de la app del banco si el aviso no llegó.</p>
@@ -607,6 +609,33 @@ async function importPdf(file) {
     slipForm(parsePayslip(pages));
   } else toast('No reconozco este PDF. Sirven extractos del banco y nóminas.');
 }
+
+// ---------- captura de «Retenciones» del banco ----------
+const Ocr = Capacitor.isNativePlatform() ? registerPlugin('Ocr') : null;
+const fileB64 = (file) => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = ko; r.readAsDataURL(file); });
+async function importImage(b64) {
+  if (!Ocr) return toast('Leer capturas solo funciona en la app del móvil.');
+  toast('Leyendo la captura…');
+  let shot;
+  try { shot = await Ocr.read({ data: b64 }); } catch (e) {
+    // La primera vez, Google Play aún puede estar bajando el lector de texto.
+    return toast(/download|descarg|module/i.test(e?.message || '') ? 'El lector de texto se está instalando. Prueba otra vez en un minuto.' : e?.message || 'No he podido leer la captura.');
+  }
+  applyHoldsShot(shot);
+}
+function applyHoldsShot(shot) {
+  const p = parseHoldsShot(shot);
+  if (!p) return toast('No reconozco esta captura. Sirve la pantalla «Retenciones» de la app del banco.');
+  if (!p.items.length) return toast('No he encontrado retenciones en la captura.');
+  const snap = JSON.stringify(db);
+  const r = syncHolds(p.items, p.complete, describe);
+  save(); render(); holdsSheet();
+  const bits = [r.added.length && `${r.added.length} ${r.added.length === 1 ? 'nueva' : 'nuevas'}`, r.updated.length && `${r.updated.length} ${r.updated.length === 1 ? 'actualizada' : 'actualizadas'}`,
+    r.same.length && `${r.same.length} ya ${r.same.length === 1 ? 'estaba' : 'estaban'}`, r.done.length && `${r.done.length} ${r.done.length === 1 ? 'consolidada' : 'consolidadas'}`, r.old.length && `${r.old.length} ya en el extracto`].filter(Boolean);
+  const head = `${p.items.length} ${p.items.length === 1 ? 'retención leída' : 'retenciones leídas'}${p.complete ? ', cuadra con el total' : p.total != null ? ` (el total dice ${eur(p.total)}: puede faltar alguna)` : ''}`;
+  toast(`${head}: ${bits.join(', ')}.`, () => { replaceDb(JSON.parse(snap)); render(); closeSheet(); toast('Deshecho.'); });
+}
+if (import.meta.env.DEV) window.__applyHoldsShot = applyHoldsShot; // para probar en el navegador
 
 // ---------- saldo estimado ----------
 // Como el banco: saldo real (lo ya consolidado) − retenciones = saldo disponible.
@@ -1214,9 +1243,10 @@ async function scheduleReminders(ask) {
 
 // ---------- PDF compartido desde otra app ----------
 async function takeShared(ShareIn) {
-  const { data } = await ShareIn.take();
+  const { data, type } = await ShareIn.take();
   if (!data) return;
   if (!sheet.hidden) closeSheet();
+  if (/^image\//.test(type || '')) return importImage(data);
   await importPdf(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)));
 }
 if (Capacitor.isNativePlatform()) {
@@ -1706,6 +1736,7 @@ $('#file-pdf').addEventListener('change', async (e) => {
   e.target.value = '';
   if (!file) return;
   if (!sheet.hidden) closeSheet();
+  if (/^image\//.test(file.type)) return importImage(await fileB64(file));
   await importPdf(file);
 });
 $('#file-json').addEventListener('change', async (e) => {

@@ -2,6 +2,12 @@
 // La primera entrada es la versión actual; añade una nueva arriba en cada versión.
 export const CHANGELOG = [
   {
+    v: '1.23',
+    date: '2026-12-04',
+    items: [
+      ['download', 'Importar la captura de Retenciones', 'Haz una captura de «Retenciones» en la app del banco e impórtala (o compártela con Mi Hucha): lee cada pago, su día y su consolidación, y deja las retenciones igual que en el banco. Si la suma cuadra con el total, las que ya no salen se dan por consolidadas.'],
+    ],
+  },  {
     v: '1.22',
     date: '2026-12-04',
     items: [

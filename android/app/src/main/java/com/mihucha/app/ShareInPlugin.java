@@ -11,13 +11,14 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 
-// Recibe un PDF compartido o abierto desde otra app (por ejemplo, la del banco)
+// Recibe un PDF (o una captura) compartido o abierto desde otra app (por ejemplo, la del banco)
 // y se lo entrega a la parte web para importarlo.
 @CapacitorPlugin(name = "ShareIn")
 public class ShareInPlugin extends Plugin {
     private static final int MAX_BYTES = 20 * 1024 * 1024;
     private static final String DONE = "mihucha_done";
     private String pending;
+    private String pendingType;
 
     @Override
     public void load() {
@@ -38,6 +39,8 @@ public class ShareInPlugin extends Plugin {
         else if (Intent.ACTION_VIEW.equals(action)) uri = intent.getData();
         if (uri == null) return false;
         intent.putExtra(DONE, true);
+        pendingType = getContext().getContentResolver().getType(uri);
+        if (pendingType == null) pendingType = intent.getType();
         try (InputStream in = getContext().getContentResolver().openInputStream(uri)) {
             if (in == null) return false;
             ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -58,7 +61,9 @@ public class ShareInPlugin extends Plugin {
     public void take(PluginCall call) {
         JSObject r = new JSObject();
         r.put("data", pending);
+        r.put("type", pendingType);
         pending = null;
+        pendingType = null;
         call.resolve(r);
     }
 }

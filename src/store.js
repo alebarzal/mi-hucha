@@ -263,6 +263,43 @@ export function addHold({ date, title, desc, amount, until, cat }) {
   sortMovs(db);
 }
 
+// Cuadra las retenciones con la lista leída de la captura del banco.
+// Si la lista está completa (su suma coincide con el total), las que ya no salen se dan por consolidadas.
+export function syncHolds(list, complete, describeFn) {
+  const res = { added: [], updated: [], same: [], done: [], old: [] };
+  const used = new Set();
+  for (const r of list) {
+    const amt = -Math.abs(r.amount);
+    const eq = (x) => Math.abs(x.amount - amt) < 0.005;
+    // Ya consolidado y en un extracto: no se vuelve a apuntar.
+    if (db.movements.some((x) => !x.pending && !x.manual && eq(x) && dayDiff(r.date, x.date) >= -1 && dayDiff(r.date, x.date) <= dayDiff(r.date, r.until) + 4)) { res.old.push(r); continue; }
+    const cands = db.movements.filter((x) => x.pending && !used.has(x.id) && eq(x) && Math.abs(dayDiff(x.date, r.date)) <= 1);
+    const m = cands.find((x) => isHeld(x)) || cands[0];
+    const { title, desc } = describeFn(r.desc);
+    if (!m) {
+      addHold({ date: r.date, title, desc, amount: r.amount, until: r.until });
+      const n = db.movements.find((x) => x.id.startsWith('h-') && eq(x) && x.date === r.date && !used.has(x.id));
+      if (n) used.add(n.id);
+      res.added.push(r);
+      continue;
+    }
+    used.add(m.id);
+    const was = isHeld(m) && holdDate(m) === r.until;
+    Object.assign(m, { hold: true, holdSet: true, holdUntil: r.until, date: r.date, valueDate: r.date });
+    delete m.holdDone;
+    if (m.generic || /^pago con tarjeta$/i.test(m.title)) Object.assign(m, { title, desc, generic: false });
+    if (/pendiente de extracto/.test(m.note || '') && !/^Retención/.test(m.note)) m.note = 'Retención con tarjeta · pendiente de extracto';
+    (was ? res.same : res.updated).push(r);
+  }
+  if (complete) {
+    for (const m of db.movements) {
+      if (!used.has(m.id) && isHeld(m)) { Object.assign(m, { holdDone: true, holdSet: true, holdUntil: todayIso() < m.date ? m.date : todayIso() }); res.done.push(m); }
+    }
+  }
+  sortMovs(db);
+  return res;
+}
+
 export function replaceDb(next) { db = upgrade110({ ...empty(), ...next }); applyCustomCats(db); setKeywords(db.catKeywords); save(); }
 export function resetDb() { db = empty(); applyCustomCats(db); save(); }
 
