@@ -347,7 +347,7 @@ i.irpf { background: #d9577a; }
 #toast button { margin-left: 10px; padding: 4px 10px; border-radius: 10px; background: rgba(255, 255, 255, 0.16); color: #8fe3c0; font-weight: 800; }
 .seg.three { grid-template-columns: 1fr 1fr 1fr; }
 .sugs { margin-top: 2px; }
-.hide-money :is(.big, .amt, .stats b, .tile b, .tag, .val, .cat-top > span, .goal-sub, .pct, .pay-top b, .pay-sub, .line b, .tip b, .hint b, .budget-alert span, .sugs .chip) { filter: blur(7px); }
+.hide-money :is(.hold-link, .hold-amt, .hold-total b, .big, .amt, .stats b, .tile b, .tag, .val, .cat-top > span, .goal-sub, .pct, .pay-top b, .pay-sub, .line b, .tip b, .hint b, .budget-alert span, .sugs .chip) { filter: blur(7px); }
 .hide-money .hero .big { filter: blur(11px); }
 
 /* 1.12: novedades */
@@ -442,3 +442,20 @@ i.irpf { background: #d9577a; }
 
 .skip-box { margin: 4px 0 8px; }
 .skip-box .row { padding-left: 0; padding-right: 0; }
+
+/* ---------- retenciones ---------- */
+.hold-link { align-self: flex-start; margin-top: 8px; padding: 5px 12px; border-radius: 999px; background: rgba(255, 255, 255, 0.16); color: #fff; font-size: 13.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.hold-link .i.in { color: #fff; }
+.hold-link .chev { color: inherit; font-size: 16px; opacity: 0.8; }
+.hold-total { font-size: 20px; margin: 4px 0 2px; }
+.hold-total b { font-size: 34px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.panel .hold-day { font-size: 15px; font-weight: 750; color: var(--ink); text-transform: none; letter-spacing: 0; margin-top: 12px; }
+.hold-row { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 12px 0; border-bottom: 1.5px dashed var(--line); }
+.hold-row:active { opacity: 0.7; }
+.hold-row .row-main b { white-space: normal; }
+.hold-row .row-main small { white-space: normal; }
+.hold-row .hold-when { margin-top: 2px; }
+.hold-amt { background: var(--soft); color: var(--ink); font-weight: 750; font-variant-numeric: tabular-nums; padding: 4px 10px; border-radius: 8px; white-space: nowrap; }
+.hold-info { margin-top: 8px; }
+.hold-edit { align-items: end; }
+.hold-edit .btn { min-height: 48px; }

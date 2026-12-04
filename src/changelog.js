@@ -2,6 +2,14 @@
 // La primera entrada es la versión actual; añade una nueva arriba en cada versión.
 export const CHANGELOG = [
   {
+    v: '1.19',
+    date: '2026-12-04',
+    items: [
+      ['lock', 'Retenciones como en el banco', 'Los pagos con tarjeta quedan retenidos hasta su consolidación, 8 días después de la compra. Toca el importe retenido en Inicio para ver el total, cada pago agrupado por día y su fecha de consolidación.'],
+      ['plus', 'Añadir y ajustar retenciones', 'Apunta a mano las que veas en la app del banco, cambia su fecha de consolidación o márcalas como consolidadas. Al importar el extracto se sustituyen por el movimiento real.'],
+    ],
+  },
+  {
     v: '1.18',
     date: '2026-11-29',
     items: [

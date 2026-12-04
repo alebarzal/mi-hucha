@@ -160,8 +160,16 @@ export function mergeBank(d, bank) {
     fresh.push(n);
   }
   // El dato del extracto sustituye al aviso provisional del banco (y hereda lo que marcaste en él).
+  // Un pago retenido puede salir en el extracto con la fecha de la compra o con la de consolidación.
   for (const m of fresh) {
-    const i = d.movements.findIndex((p) => p.pending && Math.abs(p.amount - m.amount) < 0.005 && Math.abs(dayDiff(p.date, m.date)) <= 4);
+    let i = -1, best = Infinity;
+    d.movements.forEach((p, j) => {
+      if (!p.pending || Math.abs(p.amount - m.amount) >= 0.005) return;
+      const diff = dayDiff(p.date, m.date);
+      const after = p.amount < 0 ? Math.max(4, dayDiff(p.date, p.holdUntil || addDays(p.date, HOLD_DAYS)) + 4) : 4;
+      if (diff < -4 || diff > after || Math.abs(diff) >= best) return;
+      i = j; best = Math.abs(diff);
+    });
     if (i < 0) continue;
     const p = d.movements[i];
     if (p.skip) { m.skip = p.skip; if (p.skipFrom) m.skipFrom = p.skipFrom; }
@@ -208,6 +216,36 @@ export function addPending(m) {
   db.movements.push({ ...m, cat: guessCat(m, db.rules), ord: m.time * 1000 });
   sortMovs(db);
   return 'added';
+}
+
+// ---------- retenciones ----------
+// Como en la app del banco: un pago con tarjeta queda retenido unos días (el Santander
+// pone la consolidación 8 días después de la compra) y luego pasa a ser un movimiento normal.
+export const HOLD_DAYS = 8;
+const NO_HOLD = /bizum|transferencia|cajero|retirada|reintegro/i;
+export function addDays(iso, n) {
+  const d = toDate(iso);
+  d.setDate(d.getDate() + n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+// Fecha de consolidación de un gasto pendiente de extracto, o null si no es una retención.
+export function holdDate(m) {
+  if (!m.pending || m.amount >= 0 || m.hold === false) return null;
+  if (m.holdUntil) return m.holdUntil;
+  if (m.hold || !NO_HOLD.test(`${m.note || ''} ${m.desc || ''} ${m.title || ''}`)) return addDays(m.date, HOLD_DAYS);
+  return null;
+}
+// Sigue retenido hasta el día de consolidación incluido.
+export const isHeld = (m, today = todayIso()) => { const h = holdDate(m); return !!h && !m.holdDone && h >= today; };
+export const holds = () => db.movements.filter((m) => isHeld(m));
+
+// Retención apuntada a mano (lo que se ve en «Retenciones» de la app del banco).
+export function addHold({ date, title, desc, amount, until, cat }) {
+  // Hora de la compra: si es anterior al último extracto, su saldo ya la descontaba.
+  const now = Date.now();
+  const t = date >= todayIso() ? now : toDate(date).getTime() + 12 * 36e5;
+  db.movements.push({ id: 'h-' + now.toString(36), date, valueDate: date, desc: desc || title, title, note: 'Retención · pendiente de extracto', amount: -Math.abs(amount), balance: null, cat: cat || guessCat({ title, desc: desc || title, amount: -1 }, db.rules), ord: now * 1000, time: t, pending: true, hold: true, holdUntil: until, score: 9 });
+  sortMovs(db);
 }
 
 export function replaceDb(next) { db = upgrade110({ ...empty(), ...next }); applyCustomCats(db); setKeywords(db.catKeywords); save(); }

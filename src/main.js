@@ -1,6 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import { CATS, CUSTOM_ICONS, CUSTOM_COLORS, addCustomCat, editCustomCat, deleteCustomCat, skippedAmt, countedAmt, db, save, mergeBank, addManual, editMov, addPending, budgetUse, setKeywords, kwMatch, replaceDb, resetDb, periods, paydays, nextPayday, goalsTotal, todayIso, toDate, dayDiff } from './store.js';
-import { detectType, parseBank, parsePayslip } from './parser.js';
+import { CATS, CUSTOM_ICONS, CUSTOM_COLORS, addCustomCat, editCustomCat, deleteCustomCat, skippedAmt, countedAmt, db, save, mergeBank, addManual, editMov, addPending, budgetUse, setKeywords, kwMatch, replaceDb, resetDb, periods, paydays, nextPayday, goalsTotal, todayIso, toDate, dayDiff, holds, holdDate, isHeld, addHold, addDays, HOLD_DAYS } from './store.js';
+import { detectType, parseBank, parsePayslip, describe } from './parser.js';
 import { forecast, LIMIT_ONE_PAYER, LIMIT_TWO_PAYERS, SECOND_PAYER_MIN } from './tax.js';
 import { parseNoti } from './noti.js';
 import { CHANGELOG } from './changelog.js';
@@ -94,7 +94,7 @@ function movRow(m) {
   const c = CATS[m.cat] || CATS.otros;
   return `<button class="row" data-act="mov" data-id="${esc(m.id)}">
     <span class="bubble" style="--c:${c.color}">${icon(c.icon)}</span>
-    <span class="row-main"><b>${esc(m.title)}</b><small>${m.pending && m.geo?.locality ? icon('pin', 'in') + esc(m.geo.locality) + ' · ' : ''}${esc(m.note || c.name)}${!m.skip ? '' : countedAmt(m) === 0 ? ' · no cuenta en el mes' : ` · cuentan ${eur(Math.abs(countedAmt(m)))}`}</small></span>
+    <span class="row-main"><b>${esc(m.title)}</b><small>${m.pending && m.geo?.locality ? icon('pin', 'in') + esc(m.geo.locality) + ' · ' : ''}${isHeld(m) ? `Retenido · se consolida el ${short(holdDate(m))}` : esc(m.note || c.name)}${!m.skip ? '' : countedAmt(m) === 0 ? ' · no cuenta en el mes' : ` · cuentan ${eur(Math.abs(countedAmt(m)))}`}</small></span>
     <span class="amt ${m.amount > 0 ? 'pos' : ''}">${signed(m.amount)}</span>
   </button>`;
 }
@@ -114,6 +114,7 @@ function home() {
     <p>Saldo disponible</p>
     <div class="big">${eur(balanceInfo().value)}</div>
     <small>${heroSub()}${db.account.iban ? ' · cuenta ····' + esc(db.account.iban.slice(-4)) : ''}</small>
+    ${holdsLink()}
     <button class="btn light" data-act="import">${icon('plus')} Importar PDF</button>
   </section>`;
 
@@ -201,7 +202,8 @@ function movList() {
   const list = db.movements.filter((m) => {
     if (f === 'in' && m.amount <= 0) return false;
     if (f === 'out' && m.amount >= 0) return false;
-    if (!['all', 'in', 'out'].includes(f) && m.cat !== f) return false;
+    if (f === 'held' && !isHeld(m)) return false;
+    if (!['all', 'in', 'out', 'held'].includes(f) && m.cat !== f) return false;
     return !q || plain(m.title + ' ' + m.note + ' ' + m.desc + ' ' + (m.geo?.locality || '')).includes(q) || Math.abs(m.amount).toFixed(2).replace('.', ',').includes(q.replace('.', ','));
   });
   if (!list.length) return '<p class="hint center">No hay movimientos que coincidan.</p>';
@@ -223,9 +225,10 @@ function movs() {
   if (!db.movements.length) return `<header class="top"><h1>Movimientos</h1></header>` + emptyState('Aún no hay movimientos', 'Importa el extracto en PDF de tu banco para verlos aquí.');
   const used = [...new Set(db.movements.map((m) => m.cat))];
   const chip = (k, label) => `<button class="chip ${state.filter === k ? 'on' : ''}" data-act="filter" data-f="${k}">${label}</button>`;
-  return `<header class="top"><h1>Movimientos</h1><button class="btn small" data-act="import">${icon('plus')} PDF</button></header>
+  const held = holds().length;
+  return `<header class="top"><h1>Movimientos</h1><div class="top-btns"><button class="btn small ghost" data-act="holds">${icon('lock')} Retenciones</button><button class="btn small" data-act="import">${icon('plus')} PDF</button></div></header>
     <input class="search" id="q" type="search" placeholder="Buscar comercio, persona, importe…" value="${esc(state.query)}" />
-    <div class="chips scroll">${chip('all', 'Todos')}${chip('in', 'Ingresos')}${chip('out', 'Gastos')}${used.map((k) => chip(k, `${icon(CATS[k].icon)} ${CATS[k].name}`)).join('')}</div>
+    <div class="chips scroll">${chip('all', 'Todos')}${chip('in', 'Ingresos')}${chip('out', 'Gastos')}${held ? chip('held', `${icon('lock')} Retenidos`) : ''}${used.map((k) => chip(k, `${icon(CATS[k].icon)} ${CATS[k].name}`)).join('')}</div>
     <div id="mov-list">${movList()}</div>`;
 }
 
@@ -386,12 +389,66 @@ function movSheet(m) {
     <p class="hint center">${icon(c.icon)} ${c.name}${m.balance != null ? ' · saldo después ' + eur(m.balance) : ''}</p>
     ${m.raw ? `<p class="tip">${icon('bell', 'lead')}«${esc(m.raw)}»</p>` : ''}
     ${m.geo ? geoBlock(m.geo) : ''}
+    ${holdBlock(m)}
     ${m.manual || m.pending ? `<div class="actions"><button class="btn ghost" data-act="mov-edit" data-id="${esc(m.id)}">Editar</button><button class="btn danger" data-act="mov-del" data-id="${esc(m.id)}">${m.pending ? 'Descartar aviso' : 'Eliminar apunte'}</button></div>` : ''}
     <label class="check"><input type="checkbox" data-act="skip" data-id="${esc(m.id)}" ${m.skip ? 'checked' : ''} /><span class="row-main"><b>No contar en el mes</b><small>${m.amount < 0 ? 'Resta del saldo, no de lo gastado del mes' : 'Suma al saldo, no a lo cobrado del mes'}</small></span></label>
     ${m.skip ? skipBlock(m) : ''}
     <h3>Cambiar categoría</h3>
     <div class="catgrid">${options.map(([k, v]) => `<button class="catopt ${k === m.cat ? 'on' : ''}" data-act="setcat" data-id="${esc(m.id)}" data-cat="${k}"><span>${icon(v.icon)}</span>${esc(v.name)}</button>`).join('')}${m.amount < 0 ? `<button class="catopt new" data-act="cat-new" data-mov="${esc(m.id)}"><span>${icon('plus')}</span>Nueva categoría</button>` : ''}</div>
     <p class="hint">Se aplicará a todos los movimientos de «${esc(m.title)}», también a los que importes más adelante.</p>`);
+}
+
+// ---------- retenciones ----------
+// Igual que en la app del banco: pagos con tarjeta aún sin consolidar, con su fecha de consolidación.
+const dateY = (iso) => { const d = toDate(iso); return `${d.getDate()} ${MES[d.getMonth()]} ${d.getFullYear()}`; };
+function dayHead(iso) {
+  const n = dayDiff(iso, todayIso());
+  const d = toDate(iso);
+  const wd = d.toLocaleDateString('es-ES', { weekday: 'long' });
+  return `${n === 0 ? 'Hoy' : n === 1 ? 'Ayer' : wd[0].toUpperCase() + wd.slice(1)}, ${d.getDate()} ${MES[d.getMonth()]}`;
+}
+const holdsTotal = (list = holds()) => -list.reduce((a, m) => a + m.amount, 0);
+function holdsLink() {
+  const list = holds();
+  if (!list.length) return '';
+  return `<button class="hold-link" data-act="holds">${icon('lock', 'in')} ${eur(holdsTotal(list))} ${list.length === 1 ? 'retenido' : 'retenidos'} <span class="chev">›</span></button>`;
+}
+function holdsSheet() {
+  const list = holds();
+  let body = '';
+  let day = '';
+  for (const m of list) {
+    if (m.date !== day) { day = m.date; body += `<h3 class="hold-day">${dayHead(day)}</h3>`; }
+    body += `<button class="hold-row" data-act="mov" data-id="${esc(m.id)}">
+      <span class="row-main"><b>${esc(m.title)}</b><small>${esc(m.desc && m.desc !== m.title && !m.generic ? m.desc : m.note || '')}</small><small class="hold-when">Consolidación del pago: ${dateY(holdDate(m))}</small></span>
+      <span class="hold-amt">${eur(-m.amount)}</span></button>`;
+  }
+  openSheet(`<h2 class="center">Retenciones</h2>
+    <p class="hold-total">Total: <b>${eur(holdsTotal(list))}</b></p>
+    ${body || '<p class="hint">No tienes pagos retenidos ahora mismo.</p>'}
+    <p class="hint hold-info">Las <b>retenciones</b> son pagos con tarjeta que el banco aún no ha confirmado. Ya restan del saldo disponible y, unos ${HOLD_DAYS} días después de la compra, se consolidan y pasan a ser un movimiento normal. Al importar el extracto se sustituyen por el movimiento real.</p>
+    <div class="actions"><button class="btn ghost" data-act="hold-new">${icon('plus')} Añadir retención</button></div>`);
+}
+function holdForm(d = { date: todayIso() }) {
+  openSheet(`<h2>Añadir retención</h2><p class="hint">Copia lo que ves en «Retenciones» de la app del banco si el aviso no llegó.</p>
+    <label class="field"><span>Importe (€)</span><input id="f-hamount" type="text" inputmode="decimal" placeholder="0,00" value="${esc(d.amount || '')}" /></label>
+    <label class="field"><span>Comercio o texto del banco</span><input id="f-htitle" type="text" placeholder="Compra Tarjeta Debito ****1234 En …" value="${esc(d.title || '')}" /></label>
+    <div class="grid2"><label class="field"><span>Fecha de la compra</span><input id="f-hdate" type="date" max="${todayIso()}" value="${d.date}" /></label>
+    <label class="field"><span>Consolidación</span><input id="f-huntil" type="date" value="${d.until || ''}" placeholder="" /></label></div>
+    <p class="hint">Si dejas la consolidación vacía, se pone ${HOLD_DAYS} días después de la compra.</p>
+    <div class="actions"><button class="btn" data-act="hold-save">Guardar</button></div>`);
+}
+function holdBlock(m) {
+  if (!m.pending || m.amount >= 0) return '';
+  if (isHeld(m)) {
+    return `<p class="tip">${icon('lock', 'lead')}<b>Retenido.</b> Consolidación del pago: ${dateY(holdDate(m))}. Ya resta del saldo disponible.</p>
+      <div class="grid2 hold-edit"><label class="field"><span>Fecha de consolidación</span><input id="f-hold" type="date" value="${holdDate(m)}" /></label>
+      <button class="btn ghost" data-act="hold-date" data-id="${esc(m.id)}">Cambiar fecha</button></div>
+      <div class="actions"><button class="btn ghost" data-act="hold-done" data-id="${esc(m.id)}">Ya se ha consolidado</button></div>`;
+  }
+  if (holdDate(m)) return `<p class="hint">${icon('check', 'in')} Consolidado el ${dateY(holdDate(m))}. Falta que salga en un extracto.</p>`;
+  if (/bizum/i.test(`${m.note} ${m.desc}`)) return '';
+  return `<div class="actions"><button class="btn ghost" data-act="hold-on" data-id="${esc(m.id)}">${icon('lock', 'in')} Es una retención</button></div>`;
 }
 
 // ---------- parte de un movimiento que no cuenta en el mes ----------
@@ -1418,6 +1475,43 @@ const ACTIONS = {
   'more-go': (el) => { closeSheet(); state.tab = el.dataset.tab; render(); window.scrollTo(0, 0); },
   news: newsSheet,
   mov: (el) => movSheet(db.movements.find((m) => m.id === el.dataset.id)),
+  holds: holdsSheet,
+  'hold-new': () => holdForm(),
+  'hold-save': () => {
+    const amount = parseNum($('#f-hamount').value);
+    const text = $('#f-htitle').value.trim();
+    const date = $('#f-hdate').value;
+    const until = $('#f-huntil').value || (date && addDays(date, HOLD_DAYS));
+    if (!amount || amount <= 0) return toast('Escribe el importe.');
+    if (!text) return toast('Escribe el comercio.');
+    if (!date) return toast('Elige la fecha de la compra.');
+    if (until < date) return toast('La consolidación no puede ser antes de la compra.');
+    const { desc, title } = describe(text);
+    addHold({ date, title, desc, amount, until });
+    save(); render(); holdsSheet();
+    toast(until >= todayIso() ? 'Retención añadida.' : 'Añadida, pero con esa fecha ya está consolidada.');
+  },
+  'hold-date': (el) => {
+    const m = db.movements.find((x) => x.id === el.dataset.id);
+    const v = $('#f-hold').value;
+    if (!v || v < m.date) return toast('Elige una fecha a partir del día de la compra.');
+    Object.assign(m, { hold: true, holdUntil: v });
+    delete m.holdDone;
+    save(); render(); movSheet(m);
+    toast(`Se consolida el ${dateY(v)}.`);
+  },
+  'hold-done': (el) => {
+    const m = db.movements.find((x) => x.id === el.dataset.id);
+    Object.assign(m, { hold: true, holdDone: true, holdUntil: todayIso() });
+    save(); render(); movSheet(m);
+    toast('Consolidado. Ya no aparece en Retenciones.');
+  },
+  'hold-on': (el) => {
+    const m = db.movements.find((x) => x.id === el.dataset.id);
+    m.hold = true;
+    m.holdUntil = addDays(m.date, HOLD_DAYS);
+    save(); render(); movSheet(m);
+  },
   skip: (el) => {
     const m = db.movements.find((x) => x.id === el.dataset.id);
     if (el.checked) m.skip = true;

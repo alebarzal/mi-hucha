@@ -41,6 +41,9 @@ export function detectType(pages) {
 // Quita números de tarjeta y ruido, y saca un título legible.
 export function describe(raw) {
   let d = raw
+    // «Compra Tarjeta Debito ****5338 En Leclerc …», como lo escribe el banco en las retenciones.
+    .replace(/^Compra Tarj(?:eta)?\.? (?:D[eé]bito|Cr[eé]dito)?\s*\**\d{4} En /i, 'Compra En ')
+    .replace(/\s+Es$/i, '')
     .replace(/,?\s*Tarj(?:eta)?\.?\s*:?\s*\*?\d{4,}\s*,?/gi, '')
     .replace(/,?\s*Comision\s*[\d.,]*/gi, '')
     .replace(/\.?\s*Pan:\s*[\d.]+/gi, '')
