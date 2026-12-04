@@ -2,6 +2,12 @@
 // La primera entrada es la versión actual; añade una nueva arriba en cada versión.
 export const CHANGELOG = [
   {
+    v: '1.25',
+    date: '2026-12-04',
+    items: [
+      ['edit', 'Cada retención, la suya', 'Las retenciones que entraban juntas desde una captura podían compartir identificador: al cambiar la categoría de una se cambiaba otra. Ya no pasa, y la categoría que se coló se ha devuelto a su sitio.'],
+    ],
+  },  {
     v: '1.24',
     date: '2026-12-04',
     items: [

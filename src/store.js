@@ -2,6 +2,10 @@
 
 const KEY = 'mihucha.v1';
 
+// Identificador único aunque se creen varios en el mismo milisegundo (p. ej. al importar una captura).
+let idSeq = 0;
+export const newId = (p) => p + Date.now().toString(36) + (idSeq++ % 1296).toString(36).padStart(2, '0') + Math.random().toString(36).slice(2, 5);
+
 export const CATS = {
   nomina: { name: 'Nómina', icon: 'briefcase', color: '#1f9d6b', income: true },
   ingreso: { name: 'Otros ingresos', icon: 'plus-circle', color: '#3aa6a0', income: true },
@@ -110,7 +114,7 @@ setKeywords(db.catKeywords);
 function load() {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return upgrade110(fixPending({ ...empty(), ...JSON.parse(raw) }));
+    if (raw) return upgrade110(fixDupIds(fixPending({ ...empty(), ...JSON.parse(raw) })));
   } catch { /* almacenamiento no disponible */ }
   return upgrade110(empty());
 }
@@ -137,6 +141,26 @@ function fixPending(d) {
     if (m.pending && /^(con tu tarjeta|tu tarjeta)/i.test(m.title)) {
       Object.assign(m, { title: 'Pago con tarjeta', note: 'Pago con tarjeta · pendiente de extracto', generic: true, score: 2 });
     }
+  }
+  return d;
+}
+
+
+// La 1.23 y la 1.24 podían dar el mismo id a dos retenciones de la misma captura: al cambiar la
+// categoría de una se cambiaba la otra. Se les da un id propio y se deshace la categoría que se
+// coló en la que no tocaste (la que no coincide con la regla de su comercio).
+function fixDupIds(d) {
+  setKeywords(d.catKeywords);
+  const seen = new Map();
+  for (const m of d.movements) {
+    const first = seen.get(m.id);
+    if (!first) { seen.set(m.id, m); continue; }
+    if (!/^[hm]-/.test(m.id)) continue;
+    for (const x of [first, m]) {
+      const rule = (d.rules || {})[x.title.toLowerCase()];
+      if (x.catSet && rule !== x.cat) { x.cat = guessCat(x, d.rules || {}); delete x.catSet; }
+    }
+    m.id = newId(m.id.slice(0, 2));
   }
   return d;
 }
@@ -190,7 +214,7 @@ function sortMovs(d) {
 
 // Apunte a mano (efectivo u otros gastos que no salen en el extracto).
 export function addManual({ date, title, amount, cat }) {
-  db.movements.push({ id: 'm-' + Date.now().toString(36), date, valueDate: date, desc: title, title, note: 'Apunte a mano', amount, balance: null, cat, ord: Date.now() * 1000, manual: true });
+  db.movements.push({ id: newId('m-'), date, valueDate: date, desc: title, title, note: 'Apunte a mano', amount, balance: null, cat, ord: Date.now() * 1000, manual: true });
   sortMovs(db);
 }
 
@@ -259,7 +283,7 @@ export function addHold({ date, title, desc, amount, until, cat }) {
   // Hora de la compra: si es anterior al último extracto, su saldo ya la descontaba.
   const now = Date.now();
   const t = date >= todayIso() ? now : toDate(date).getTime() + 12 * 36e5;
-  db.movements.push({ id: 'h-' + now.toString(36), date, valueDate: date, desc: desc || title, title, note: 'Retención · pendiente de extracto', amount: -Math.abs(amount), balance: null, cat: cat || guessCat({ title, desc: desc || title, amount: -1 }, db.rules), ord: now * 1000, time: t, pending: true, hold: true, holdUntil: until, score: 9 });
+  db.movements.push({ id: newId('h-'), date, valueDate: date, desc: desc || title, title, note: 'Retención · pendiente de extracto', amount: -Math.abs(amount), balance: null, cat: cat || guessCat({ title, desc: desc || title, amount: -1 }, db.rules), ord: now * 1000, time: t, pending: true, hold: true, holdUntil: until, score: 9 });
   sortMovs(db);
 }
 
@@ -300,7 +324,7 @@ export function syncHolds(list, complete, describeFn) {
   return res;
 }
 
-export function replaceDb(next) { db = upgrade110({ ...empty(), ...next }); applyCustomCats(db); setKeywords(db.catKeywords); save(); }
+export function replaceDb(next) { db = upgrade110(fixDupIds({ ...empty(), ...next })); applyCustomCats(db); setKeywords(db.catKeywords); save(); }
 export function resetDb() { db = empty(); applyCustomCats(db); save(); }
 
 // ---------- cálculos ----------
