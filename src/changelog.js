@@ -2,6 +2,14 @@
 // La primera entrada es la versión actual; añade una nueva arriba en cada versión.
 export const CHANGELOG = [
   {
+    v: '1.20',
+    date: '2026-12-04',
+    items: [
+      ['card', 'Saldo como en el banco', 'Inicio muestra el saldo disponible y, debajo, el saldo real y las retenciones. Disponible = real − retenciones, igual que en la app del Santander.'],
+      ['lock', 'Cada pago retenido resta al momento', 'En cuanto llega el aviso de un pago con tarjeta, se suma a las retenciones y baja el saldo disponible; al consolidarse pasa al saldo real.'],
+    ],
+  },
+  {
     v: '1.19',
     date: '2026-12-04',
     items: [

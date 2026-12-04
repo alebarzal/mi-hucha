@@ -1,7 +1,7 @@
 {
   "name": "mi-hucha",
   "private": true,
-  "version": "1.19.0",
+  "version": "1.20.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host",
@@ -24,3 +24,4 @@
   "author": "alebarzal",
   "description": "App Android para gestionar nóminas, ahorros, gastos y viajes a partir de los PDF del banco."
 }
+

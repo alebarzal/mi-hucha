@@ -113,8 +113,8 @@ function home() {
   const hero = `<section class="hero">
     <p>Saldo disponible</p>
     <div class="big">${eur(balanceInfo().value)}</div>
-    <small>${heroSub()}${db.account.iban ? ' · cuenta ····' + esc(db.account.iban.slice(-4)) : ''}</small>
     ${holdsLink()}
+    <small>${heroSub()}${db.account.iban ? ' · cuenta ····' + esc(db.account.iban.slice(-4)) : ''}</small>
     <button class="btn light" data-act="import">${icon('plus')} Importar PDF</button>
   </section>`;
 
@@ -312,7 +312,7 @@ function saveSlip() {
 function savings() {
   const per = periods();
   const total = goalsTotal();
-  const bal = db.account.balance ?? db.movements[0]?.balance ?? 0;
+  const bal = balanceInfo().value;
   const head = `<header class="top"><h1>Ahorro</h1></header>`;
   const hero = `<section class="hero"><p>Apartado en objetivos</p><div class="big">${eur(total)}</div>
     <small>${db.movements.length ? `De tu saldo de ${eur(bal)}, quedan ${eur(bal - total)} sin asignar` : 'Importa un extracto para ver tu saldo'}</small></section>`;
@@ -408,10 +408,13 @@ function dayHead(iso) {
   return `${n === 0 ? 'Hoy' : n === 1 ? 'Ayer' : wd[0].toUpperCase() + wd.slice(1)}, ${d.getDate()} ${MES[d.getMonth()]}`;
 }
 const holdsTotal = (list = holds()) => -list.reduce((a, m) => a + m.amount, 0);
+// Saldo real y retenciones bajo el saldo disponible, como en la tarjeta de la cuenta del banco.
 function holdsLink() {
-  const list = holds();
-  if (!list.length) return '';
-  return `<button class="hold-link" data-act="holds">${icon('lock', 'in')} ${eur(holdsTotal(list))} ${list.length === 1 ? 'retenido' : 'retenidos'} <span class="chev">›</span></button>`;
+  const b = balanceInfo();
+  return `<div class="bal-box">
+    <div class="bal-line"><span>Saldo real</span><b>${eur(b.real)}</b></div>
+    <button class="bal-line bal-hold" data-act="holds"><span>${icon('lock', 'in')}Retenciones${b.held ? ` <small>(${b.held})</small>` : ''}</span><b>${eur(b.retained)} <span class="chev">›</span></b></button>
+  </div>`;
 }
 function holdsSheet() {
   const list = holds();
@@ -606,14 +609,24 @@ async function importPdf(file) {
 }
 
 // ---------- saldo estimado ----------
+// Como el banco: saldo real (lo ya consolidado) − retenciones = saldo disponible.
+// El saldo real sale del último movimiento del extracto; los avisos posteriores lo mueven
+// y cada pago retenido resta del disponible en cuanto llega su aviso.
 function balanceInfo() {
-  const base = db.account.balance ?? db.movements.find((m) => m.balance != null)?.balance ?? 0;
-  const extra = db.movements.filter((m) => m.pending && m.time > (db.settings.lastImportAt || 0));
-  return { value: base + extra.reduce((a, m) => a + m.amount, 0), n: extra.length };
+  const last = db.movements.find((m) => m.balance != null);
+  const base = last ? last.balance : db.account.balance ?? 0;
+  const baseDate = last ? last.date : db.account.balanceDate || '';
+  const since = db.settings.lastImportAt || 0;
+  const sum = (l) => l.reduce((a, m) => a + m.amount, 0);
+  const moved = db.movements.filter((m) => m.pending && !isHeld(m) && (holdDate(m) ? holdDate(m) >= baseDate : m.time > since));
+  const held = holds();
+  const real = base + sum(moved);
+  const retained = -sum(held);
+  return { real, retained, value: real - retained, n: moved.length + held.length, held: held.length, when: baseDate };
 }
 function heroSub() {
-  const n = balanceInfo().n;
-  const when = db.account.balanceDate ? short(db.account.balanceDate) : '';
+  const { n, when: d } = balanceInfo();
+  const when = d ? short(d) : '';
   if (n) return `Estimado: extracto${when ? ' del ' + when : ''} + ${n} ${n === 1 ? 'aviso' : 'avisos'} del banco`;
   return when ? 'Actualizado el ' + when : '';
 }
