@@ -1012,6 +1012,7 @@ async function takeNotis({ scan = false, manual = false } = {}) {
   const geoOf = new Map(fresh.filter((it) => it.lat != null).map((it) => [key(it), it]));
   const log = db.notiLog || [];
   let n = 0, fixed = 0, changed = fresh.length > 0;
+  const paid = [];
   for (const it of [...raw.values()].sort((a, b) => a.time - b.time)) {
     const k = key(it);
     const m = parseNoti(it);
@@ -1027,6 +1028,7 @@ async function takeNotis({ scan = false, manual = false } = {}) {
     done[m.id] = it.time;
     if (res && res !== 'old') changed = true;
     if (res === 'added') { n++; if (!isNew.has(k)) fixed++; }
+    if (res === 'consolidated') { const r = db.movements.find((x) => x.doneAt === m.time); if (r) paid.push(r); }
     if (isNew.has(k) || res === 'added' || res === 'consolidated') log.unshift({ time: it.time, text: (it.title + ' · ' + it.text).slice(0, 160), res: (RES_TXT[res] || 'repetido') + (isNew.has(k) ? '' : ' (revisado)'), geo: g?.geoState });
   }
   db.notiRaw = [...raw.values()].sort((a, b) => b.time - a.time).slice(0, 200);
@@ -1037,7 +1039,8 @@ async function takeNotis({ scan = false, manual = false } = {}) {
   save();
   if (changed) render();
   nameGeos();
-  if (n) toast(fixed ? `${n} ${n === 1 ? 'aviso añadido' : 'avisos añadidos'}, ${fixed} ${fixed === 1 ? 'recuperado' : 'recuperados'} al revisar los avisos.` : n === 1 ? '1 aviso del banco añadido.' : `${n} avisos del banco añadidos.`);
+  if (paid.length) toast(paid.length === 1 ? `Retención de ${paid[0].title} cobrada (${eur(-paid[0].amount)}): ya está en el saldo real.` : `${paid.length} retenciones cobradas: ya están en el saldo real.`);
+  else if (n) toast(fixed ? `${n} ${n === 1 ? 'aviso añadido' : 'avisos añadidos'}, ${fixed} ${fixed === 1 ? 'recuperado' : 'recuperados'} al revisar los avisos.` : n === 1 ? '1 aviso del banco añadido.' : `${n} avisos del banco añadidos.`);
   else if (manual) toast(`Al día: revisados ${raw.size} avisos, no falta ninguno.`);
 }
 

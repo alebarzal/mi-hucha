@@ -2,6 +2,12 @@
 // La primera entrada es la versión actual; añade una nueva arriba en cada versión.
 export const CHANGELOG = [
   {
+    v: '1.26',
+    date: '2026-12-04',
+    items: [
+      ['bell', 'Retenciones cobradas al momento', 'Cuando el banco avisa del cobro de una retención («Tu saldo ha cambiado» o «Has hecho un pago con tarjeta» con el mismo importe días después), sale de Retenciones y pasa al saldo real, sin apuntarse dos veces. Te lo dice con un aviso.'],
+    ],
+  },  {
     v: '1.25',
     date: '2026-12-04',
     items: [

@@ -230,6 +230,8 @@ export function editMov(id, { date, title, amount, cat }) {
 // Movimiento provisional creado a partir de un aviso del banco.
 export function addPending(m) {
   const same = (x) => x.pending && Math.abs(x.amount - m.amount) < 0.005;
+  // Segundo aviso del mismo cobro de una retención (llegan «pago con tarjeta» y «saldo cambiado» juntos).
+  if (m.amount < 0 && db.movements.some((x) => same(x) && x.doneAt && Math.abs(x.doneAt - m.time) < 180000)) return false;
   // También cuenta como el mismo pago una retención que apuntaste a mano ese día.
   const dup = db.movements.find((x) => x.id === m.id || (same(x) && Math.abs(x.time - m.time) < 180000))
     || (m.hold === true && db.movements.find((x) => same(x) && x.id.startsWith('h-') && x.date === m.date));
@@ -245,11 +247,20 @@ export function addPending(m) {
     Object.assign(dup, { title: m.title, desc: m.desc, note: m.note, raw: m.raw, generic: m.generic, score: m.score, geo: dup.geo || m.geo, cat: dup.catSet ? dup.cat : guessCat(m, db.rules) });
     return 'merged';
   }
-  // «Tu saldo ha cambiado» días después de una retención del mismo importe: se ha consolidado.
-  if (m.saldo && m.amount < 0) {
-    const r = db.movements.find((x) => x.pending && x.hold === true && !x.holdDone && Math.abs(x.amount - m.amount) < 0.005 && m.time - (x.time || 0) > 180000 && m.time - (x.time || 0) < 20 * 864e5);
+  // Cobro de una retención: «Tu saldo ha cambiado» (o «Has hecho un pago con tarjeta») con el mismo
+  // importe días después. No es un pago nuevo: la retención pasa al saldo real y sale de Retenciones.
+  if (m.amount < 0 && m.hold !== true) {
+    const shop = (s) => plain(s).replace(/[^a-z0-9]/g, '').slice(0, 5);
+    const r = db.movements.find((x) => {
+      if (!x.pending || x.hold !== true || x.holdDone || Math.abs(x.amount - m.amount) >= 0.005) return false;
+      const ago = m.time - (x.time || 0);
+      if (m.saldo) return ago > 180000 && ago < 20 * 864e5;
+      // Aviso de pago con tarjeta: al menos un día después, no mucho más tarde de la consolidación
+      // y del mismo comercio si el aviso lo dice.
+      return dayDiff(x.date, m.date) >= 1 && dayDiff(holdDate(x), m.date) <= 5 && (m.generic || shop(m.title) === shop(x.title));
+    });
     if (r) {
-      Object.assign(r, { holdDone: true, holdUntil: m.date < r.date ? r.date : m.date });
+      Object.assign(r, { holdDone: true, doneAt: m.time, holdUntil: m.date < r.date ? r.date : m.date });
       return 'consolidated';
     }
   }
