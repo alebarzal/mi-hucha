@@ -2,6 +2,13 @@
 // La primera entrada es la versión actual; añade una nueva arriba en cada versión.
 export const CHANGELOG = [
   {
+    v: '1.24',
+    date: '2026-12-04',
+    items: [
+      ['check', 'Confirmar la captura antes de guardar', 'Al importar la captura de Retenciones ves lo que se ha leído, si cuadra con el total y qué va a cambiar. No se guarda nada hasta que pulsas «Confirmar».'],
+      ['layout', 'Sin desplazamiento lateral', 'La pantalla ya no se mueve hacia los lados: el botón de Retenciones de Movimientos es ahora un icono.'],
+    ],
+  },  {
     v: '1.23',
     date: '2026-12-04',
     items: [

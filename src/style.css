@@ -48,6 +48,9 @@
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { -webkit-text-size-adjust: 100%; }
+/* Nunca desplazamiento lateral de la página: lo que se pase de ancho se recorta. */
+html, body { overflow-x: clip; max-width: 100%; }
+.top h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 body {
   margin: 0;
   background: var(--bg);
@@ -74,6 +77,7 @@ h1, h2, h3, p { margin: 0; }
 .top h1 { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; }
 .hi { color: var(--muted); font-size: 14px; }
 .icon-btn { width: 44px; height: 44px; border-radius: 50%; background: var(--card); display: grid; place-items: center; box-shadow: var(--shadow); }
+.icon-btn .i { width: 22px; height: 22px; color: var(--brand-2); vertical-align: 0; }
 .icon-btn svg, #tabs svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 .hero {
@@ -463,5 +467,10 @@ i.irpf { background: #d9577a; }
 .hold-row .hold-when { margin-top: 2px; }
 .hold-amt { background: var(--soft); color: var(--ink); font-weight: 750; font-variant-numeric: tabular-nums; padding: 4px 10px; border-radius: 8px; white-space: nowrap; }
 .hold-info { margin-top: 8px; }
+.hold-row.static { cursor: default; }
+.hold-row.static:active { opacity: 1; }
+.shot-act { margin-top: 4px; font-weight: 700; color: var(--muted); }
+.shot-act.new, .shot-act.upd { color: var(--brand-2); }
+.btn[disabled] { opacity: 0.5; pointer-events: none; }
 .hold-edit { align-items: end; }
 .hold-edit .btn { min-height: 48px; }

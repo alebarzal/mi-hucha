@@ -227,7 +227,7 @@ function movs() {
   const used = [...new Set(db.movements.map((m) => m.cat))];
   const chip = (k, label) => `<button class="chip ${state.filter === k ? 'on' : ''}" data-act="filter" data-f="${k}">${label}</button>`;
   const held = holds().length;
-  return `<header class="top"><h1>Movimientos</h1><div class="top-btns"><button class="btn small ghost" data-act="holds">${icon('lock')} Retenciones</button><button class="btn small" data-act="import">${icon('plus')} PDF</button></div></header>
+  return `<header class="top"><h1>Movimientos</h1><div class="top-btns"><button class="icon-btn" data-act="holds" aria-label="Retenciones">${icon('lock')}</button><button class="btn small" data-act="import">${icon('plus')} PDF</button></div></header>
     <input class="search" id="q" type="search" placeholder="Buscar comercio, persona, importe…" value="${esc(state.query)}" />
     <div class="chips scroll">${chip('all', 'Todos')}${chip('in', 'Ingresos')}${chip('out', 'Gastos')}${held ? chip('held', `${icon('lock')} Retenidos`) : ''}${used.map((k) => chip(k, `${icon(CATS[k].icon)} ${CATS[k].name}`)).join('')}</div>
     <div id="mov-list">${movList()}</div>`;
@@ -623,10 +623,36 @@ async function importImage(b64) {
   }
   applyHoldsShot(shot);
 }
+// Primero enseña lo leído y lo que se va a cambiar; solo se guarda al pulsar «Confirmar».
 function applyHoldsShot(shot) {
   const p = parseHoldsShot(shot);
   if (!p) return toast('No reconozco esta captura. Sirve la pantalla «Retenciones» de la app del banco.');
   if (!p.items.length) return toast('No he encontrado retenciones en la captura.');
+  // Simula el cuadre sobre una copia y deja los datos como estaban.
+  const snap = JSON.stringify(db);
+  const r = syncHolds(p.items, p.complete, describe);
+  replaceDb(JSON.parse(snap));
+  state.shot = p;
+  const what = (it) => (r.added.includes(it) ? ['Nueva', 'new'] : r.updated.includes(it) ? ['Se actualiza', 'upd'] : r.old.includes(it) ? ['Ya en el extracto: no se apunta', 'skip'] : ['Ya estaba', 'same']);
+  let body = '', day = '';
+  for (const it of p.items) {
+    if (it.date !== day) { day = it.date; body += `<h3 class="hold-day">${dayHead(day)}</h3>`; }
+    const [label, cls] = what(it);
+    body += `<div class="hold-row static"><span class="row-main"><b>${esc(describe(it.desc).title)}</b><small>${esc(it.desc)}</small><small class="hold-when">Consolidación del pago: ${dateY(it.until)}</small><small class="shot-act ${cls}">${label}</small></span><span class="hold-amt">${eur(it.amount)}</span></div>`;
+  }
+  const done = r.done.length ? `<h3>Se dan por consolidadas</h3><p class="hint">Están en la app pero ya no en la lista del banco.</p>${r.done.map((m) => `<div class="hold-row static"><span class="row-main"><b>${esc(m.title)}</b><small>${long(m.date)}</small></span><span class="hold-amt">${eur(-m.amount)}</span></div>`).join('')}` : '';
+  const check = p.complete ? `<p class="tip">${icon('check', 'lead')}La suma cuadra con el total del banco: no falta ninguna.</p>`
+    : `<p class="note">${p.total != null ? `La suma (${eur(p.sum)}) no cuadra con el total de la captura (${eur(p.total)}): puede que falte alguna o que se haya leído mal un importe.` : 'No se ve el total en la captura: no se puede comprobar si falta alguna.'} Las que no salgan no se tocan.</p>`;
+  const changes = r.added.length + r.updated.length + r.done.length;
+  openSheet(`<h2 class="center">Retenciones de la captura</h2>
+    <p class="hold-total">Total: <b>${eur(p.total ?? p.sum)}</b></p>
+    ${check}${body}${done}
+    <div class="actions"><button class="btn ghost" data-act="close">Cancelar</button><button class="btn" data-act="shot-ok" ${changes ? '' : 'disabled'}>${changes ? 'Confirmar' : 'Ya está al día'}</button></div>`);
+}
+function confirmHoldsShot() {
+  const p = state.shot;
+  if (!p) return;
+  state.shot = null;
   const snap = JSON.stringify(db);
   const r = syncHolds(p.items, p.complete, describe);
   save(); render(); holdsSheet();
@@ -1564,6 +1590,7 @@ const ACTIONS = {
   news: newsSheet,
   mov: (el) => movSheet(db.movements.find((m) => m.id === el.dataset.id)),
   holds: holdsSheet,
+  'shot-ok': confirmHoldsShot,
   'noti-check': async () => {
     await refreshNative().catch(() => {});
     await takeNotis({ scan: true, manual: true }).catch(() => toast('No se pudieron revisar los avisos.'));
