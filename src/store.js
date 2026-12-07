@@ -89,6 +89,11 @@ function keywordCat(m) {
   return null;
 }
 
+// Aviso del banco de un ingreso grande que no es un Bizum («Tu saldo ha cambiado», transferencia…):
+// el banco no dice el concepto, pero un cobro así es la nómina. Si no lo era, se cambia a mano.
+export const PAY_MIN = 300;
+const payNotice = (m) => !!m.pending && m.amount >= PAY_MIN && !/bizum/i.test(`${m.desc || ''} ${m.note || ''}`);
+
 export function guessCat(m, rules = {}) {
   const key = m.title.toLowerCase();
   if (rules[key]) return rules[key];
@@ -96,6 +101,7 @@ export function guessCat(m, rules = {}) {
   if (m.amount > 0) {
     if (/n[oó]mina/i.test(d)) return m.amount >= 50 ? 'nomina' : 'ingreso';
     if (/^Bizum De/i.test(d)) return 'bizum_in';
+    if (payNotice(m)) return 'nomina';
     return 'ingreso';
   }
   if (/^Bizum A Favor/i.test(d)) return 'bizum_out';
@@ -114,7 +120,7 @@ setKeywords(db.catKeywords);
 function load() {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return upgrade110(fixDupIds(fixPending({ ...empty(), ...JSON.parse(raw) })));
+    if (raw) return upgrade127(upgrade110(fixDupIds(fixPending({ ...empty(), ...JSON.parse(raw) }))));
   } catch { /* almacenamiento no disponible */ }
   return upgrade110(empty());
 }
@@ -132,6 +138,14 @@ function upgrade110(d) {
   for (const m of d.movements) {
     if (m.amount < 0 && !m.catSet && !(d.rules || {})[m.title.toLowerCase()] && PET.test(m.desc || '')) m.cat = 'mascota';
   }
+  return d;
+}
+
+// Versión 1.27: los avisos de ingresos grandes ya guardados como «Otros ingresos» pasan a nómina.
+function upgrade127(d) {
+  if (d.settings.v127) return d;
+  d.settings.v127 = true;
+  for (const m of d.movements) if (m.cat === 'ingreso' && !m.catSet && payNotice(m)) m.cat = 'nomina';
   return d;
 }
 
@@ -198,6 +212,8 @@ export function mergeBank(d, bank) {
     const p = d.movements[i];
     if (p.skip) { m.skip = p.skip; if (p.skipFrom) m.skipFrom = p.skipFrom; }
     if (p.catSet) { m.cat = p.cat; m.catSet = true; }
+    // Si el aviso ya contaba como nómina, el extracto también (aunque su concepto no lo diga).
+    else if (p.cat === 'nomina' && m.amount > 0 && m.cat === 'ingreso') m.cat = 'nomina';
     d.movements.splice(i, 1);
   }
   sortMovs(d);
@@ -335,7 +351,7 @@ export function syncHolds(list, complete, describeFn) {
   return res;
 }
 
-export function replaceDb(next) { db = upgrade110(fixDupIds({ ...empty(), ...next })); applyCustomCats(db); setKeywords(db.catKeywords); save(); }
+export function replaceDb(next) { db = upgrade127(upgrade110(fixDupIds({ ...empty(), ...next }))); applyCustomCats(db); setKeywords(db.catKeywords); save(); }
 export function resetDb() { db = empty(); applyCustomCats(db); save(); }
 
 // ---------- cálculos ----------

@@ -2,6 +2,12 @@
 // La primera entrada es la versión actual; añade una nueva arriba en cada versión.
 export const CHANGELOG = [
   {
+    v: '1.27',
+    date: '2026-12-08',
+    items: [
+      ['briefcase', 'Nóminas sin subir nada', 'Cuando el banco avisa de un ingreso de 300 € o más que no es un Bizum, cuenta como nómina al momento: sale en Nóminas y empieza un periodo nuevo, también si cobras dos en el mismo mes. Los ingresos así que ya tenías han pasado a nómina. Si alguno no lo era, cámbiale la categoría.'],
+    ],
+  },  {
     v: '1.26',
     date: '2026-12-04',
     items: [
