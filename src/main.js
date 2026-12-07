@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import { CATS, CUSTOM_ICONS, CUSTOM_COLORS, addCustomCat, editCustomCat, deleteCustomCat, skippedAmt, countedAmt, db, save, mergeBank, addManual, editMov, addPending, budgetUse, setKeywords, kwMatch, replaceDb, resetDb, periods, paydays, nextPayday, goalsTotal, todayIso, toDate, dayDiff, holds, holdDate, isHeld, addHold, addDays, HOLD_DAYS, syncHolds } from './store.js';
+import { CATS, CUSTOM_ICONS, CUSTOM_COLORS, addCustomCat, editCustomCat, deleteCustomCat, skippedAmt, countedAmt, db, save, mergeBank, addManual, editMov, addPending, budgetUse, setKeywords, kwMatch, replaceDb, resetDb, periods, paydays, joinPays, splitPay, nextPayday, goalsTotal, todayIso, toDate, dayDiff, holds, holdDate, isHeld, addHold, addDays, HOLD_DAYS, syncHolds } from './store.js';
 import { detectType, parseBank, parsePayslip, describe } from './parser.js';
 import { parseHoldsShot } from './holdsocr.js';
 import { forecast, LIMIT_ONE_PAYER, LIMIT_TWO_PAYERS, SECOND_PAYER_MIN } from './tax.js';
@@ -251,8 +251,9 @@ function payroll() {
 
   const cards = pays.map((m) => {
     const s = slipFor(m);
-    return `<button class="pay" data-act="${s ? 'slip' : 'slip-missing'}" data-id="${esc(s ? s.id : m.id)}">
+    return `<button class="pay" data-act="${s ? 'slip' : 'slip-missing'}" data-id="${esc(s ? s.id : m.id)}" data-pay="${esc(m.id)}">
       <span class="pay-top"><span><small>Cobrada el ${short(m.date)}</small><b>${eur(m.amount)}</b></span><span class="bubble" style="--c:${CATS.nomina.color}">${icon('briefcase')}</span></span>
+      ${m.parts ? `<span class="pay-sub">En ${m.parts.length} cobros: ${m.parts.map((p) => `${short(p.date)} ${eur(p.amount)}`).join(' + ')}</span>` : ''}
       ${s ? `<span class="pay-sub">Nómina de ${slipMonth(s)}${s.hours ? ' · ' + s.hours + ' h' : ''} · bruto ${eur(s.gross)}</span>
         <span class="split"><i class="net" style="flex:${s.net}"></i><i class="ss" style="flex:${s.ss || 0}"></i><i class="irpf" style="flex:${s.irpf || 0}"></i></span>`
       : `<span class="pay-sub muted">Sin desglose. Toca para añadir la nómina.</span>`}
@@ -265,7 +266,22 @@ function payroll() {
     `<div class="actions"><button class="btn" data-act="import">Importar nómina PDF</button><button class="btn ghost" data-act="slip-new">Añadir a mano</button></div>`;
 }
 
-function slipSheet(s) {
+// Juntar una nómina con otra cercana (dos cobros del mismo mes) o separar las que juntaste.
+function joinBlock(payId) {
+  const pays = paydays();
+  const p = pays.find((x) => x.id === payId);
+  if (!p) return '';
+  if (p.parts) {
+    return `<h3>Cobros de esta nómina</h3>${p.parts.map((x) => `<div class="line"><span>${long(x.date)} · ${esc(x.title)}</span><b>${eur(x.amount)}</b></div>`).join('')}
+      <div class="actions"><button class="btn ghost" data-act="pay-split" data-id="${esc(p.id)}">Separar en ${p.parts.length} nóminas</button></div>`;
+  }
+  const near = pays.filter((x) => x.id !== p.id && Math.abs(dayDiff(x.date, p.date)) <= 45);
+  if (!near.length) return '';
+  return `<h3>Juntar con otra nómina</h3><p class="hint">Si cobraste este mes en dos veces (por ejemplo, al cambiar de trabajo), júntalas y contarán como una sola nómina.</p>
+    ${near.map((x) => `<button class="row" data-act="pay-join" data-a="${esc(p.id)}" data-b="${esc(x.id)}"><span class="bubble" style="--c:${CATS.nomina.color}">${icon('briefcase')}</span><span class="row-main"><b>Con la del ${short(x.date)}</b><small>Juntas suman ${eur(p.amount + x.amount)}</small></span><span class="amt">${eur(x.amount)}</span><span class="chev">›</span></button>`).join('')}`;
+}
+
+function slipSheet(s, payId) {
   const line = (l, v, cls = '') => `<div class="line ${cls}"><span>${esc(l)}</span><b>${v}</b></div>`;
   openSheet(`<h2>Nómina de ${slipMonth(s)}</h2>
     <p class="hint">${esc(s.company || '')}${s.role ? ' · ' + esc(s.role) : ''} · del ${short(s.from)} al ${short(s.to)}</p>
@@ -277,7 +293,8 @@ function slipSheet(s) {
     <h3>Lo que te descuentan</h3>
     ${s.deductions?.length ? s.deductions.map((d) => line(d.name, '−' + eur(d.amount))).join('') : line('Seguridad Social', '−' + eur(s.ss)) + line(`IRPF${s.irpfPct != null ? ' (' + String(s.irpfPct).replace('.', ',') + ' %)' : ''}`, '−' + eur(s.irpf))}
     ${line('Total deducciones', '−' + eur(s.totalDeductions), 'sum')}
-    <div class="actions"><button class="btn ghost" data-act="slip-edit" data-id="${esc(s.id)}">Editar</button><button class="btn danger" data-act="slip-del" data-id="${esc(s.id)}">Eliminar</button></div>`);
+    <div class="actions"><button class="btn ghost" data-act="slip-edit" data-id="${esc(s.id)}">Editar</button><button class="btn danger" data-act="slip-del" data-id="${esc(s.id)}">Eliminar</button></div>
+    ${payId ? joinBlock(payId) : ''}`);
 }
 
 function slipForm(d, title = 'Revisa la nómina') {
@@ -1706,12 +1723,16 @@ const ACTIONS = {
       db.rules[key] = cat;
     });
   },
-  slip: (el) => slipSheet(db.payslips.find((p) => p.id === el.dataset.id)),
+  slip: (el) => slipSheet(db.payslips.find((p) => p.id === el.dataset.id), el.dataset.pay),
   'slip-missing': (el) => {
-    const m = db.movements.find((x) => x.id === el.dataset.id);
+    const m = paydays().find((x) => x.id === el.dataset.id);
+    if (!m) return closeSheet();
     openSheet(`<h2>Nómina del ${short(m.date)}</h2><p class="hint">Cobraste ${eur(m.amount)}, pero falta el desglose. Importa el PDF de esa nómina o escribe los datos a mano.</p>
-      <div class="actions"><button class="btn" data-act="import">Importar PDF</button><button class="btn ghost" data-act="slip-new" data-net="${m.amount}">A mano</button></div>`);
+      <div class="actions"><button class="btn" data-act="import">Importar PDF</button><button class="btn ghost" data-act="slip-new" data-net="${m.amount}">A mano</button></div>
+      ${joinBlock(m.id)}`);
   },
+  'pay-join': (el) => { const { a, b } = el.dataset; closeSheet(); withUndo('Nóminas juntadas en una.', () => joinPays(a, b)); },
+  'pay-split': (el) => { const id = el.dataset.id; closeSheet(); withUndo('Nóminas separadas.', () => splitPay(id)); },
   'slip-new': (el) => slipForm({ company: db.payslips[0]?.company || '', net: el.dataset.net ? +el.dataset.net : null }, 'Añadir nómina'),
   'slip-edit': (el) => slipForm({ ...db.payslips.find((p) => p.id === el.dataset.id) }, 'Editar nómina'),
   'slip-save': saveSlip,

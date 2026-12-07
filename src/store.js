@@ -214,6 +214,9 @@ export function mergeBank(d, bank) {
     if (p.catSet) { m.cat = p.cat; m.catSet = true; }
     // Si el aviso ya contaba como nómina, el extracto también (aunque su concepto no lo diga).
     else if (p.cat === 'nomina' && m.amount > 0 && m.cat === 'ingreso') m.cat = 'nomina';
+    // Nóminas juntadas: el movimiento del extracto ocupa el sitio del aviso.
+    if (p.payWith) m.payWith = p.payWith;
+    for (const x of d.movements) if (x.payWith === p.id) x.payWith = m.id;
     d.movements.splice(i, 1);
   }
   sortMovs(d);
@@ -362,7 +365,30 @@ export const todayIso = () => {
 export function toDate(iso) { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); }
 export function dayDiff(a, b) { return Math.round((toDate(b) - toDate(a)) / 864e5); }
 
-export const paydays = () => db.movements.filter((m) => m.cat === 'nomina').sort((a, b) => (a.date < b.date ? -1 : 1));
+// Nóminas, de la más antigua a la más reciente. Los cobros que juntaste en una sola nómina
+// (m.payWith = id del primero) salen como uno: la fecha del primero y la suma de todos en amount.
+export function payGroups(movs) {
+  const all = movs.filter((m) => m.cat === 'nomina').sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const ids = new Set(all.map((m) => m.id));
+  return all.filter((m) => !(m.payWith && ids.has(m.payWith))).map((m) => {
+    const parts = all.filter((x) => x === m || x.payWith === m.id);
+    if (parts.length < 2) return m;
+    return { ...m, amount: Math.round(parts.reduce((a, x) => a + x.amount, 0) * 100) / 100, parts };
+  });
+}
+export const paydays = () => payGroups(db.movements);
+
+// Junta dos nóminas en una (p. ej. el finiquito del trabajo anterior y la primera del nuevo).
+export function joinPays(aId, bId) {
+  const group = (id) => db.movements.filter((m) => m.id === id || m.payWith === id);
+  const parts = [...group(aId), ...group(bId)].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const main = parts[0];
+  delete main.payWith;
+  for (const m of parts.slice(1)) m.payWith = main.id;
+}
+export function splitPay(id) {
+  for (const m of db.movements) if (m.payWith === id) delete m.payWith;
+}
 
 // Periodos de nómina a nómina (el más reciente primero).
 export function periods() {

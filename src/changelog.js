@@ -2,6 +2,13 @@
 // La primera entrada es la versión actual; añade una nueva arriba en cada versión.
 export const CHANGELOG = [
   {
+    v: '1.28',
+    date: '2026-12-08',
+    items: [
+      ['briefcase', 'Juntar dos cobros en una nómina', 'Si cobraste el mes en dos veces (por ejemplo, al cambiar de trabajo), toca una de las dos en Nóminas y elige «Juntar con otra nómina». Cuentan como una sola: la suma de las dos, desde el día del primer cobro. Puedes separarlas cuando quieras.'],
+      ['receipt', 'Renta con dos cobros en el mes', 'La previsión de la renta suma todos los cobros de nómina de un mes, no solo el primero.'],
+    ],
+  },  {
     v: '1.27',
     date: '2026-12-08',
     items: [

@@ -1,6 +1,8 @@
 // Previsión orientativa del IRPF (España, territorio común, persona soltera sin hijos).
 // No sustituye al simulador de la Agencia Tributaria.
 
+import { payGroups } from './store.js';
+
 const SCALE = [[12450, 0.19], [20200, 0.24], [35200, 0.3], [60000, 0.37], [300000, 0.45], [Infinity, 0.47]];
 const PERSONAL_MIN = 5550;
 const OTHER_EXPENSES = 2000;
@@ -46,12 +48,14 @@ export function forecast(db, year) {
   const realRet = sum(mine, (p) => p.irpf);
 
   // Ingresos de nómina sin recibo: corresponden al mes anterior al cobro.
+  // Si un mes tiene varios cobros (dos trabajos), se suman todos.
   let estGross = 0;
-  for (const m of db.movements) {
-    if (m.cat !== 'nomina' || slips.some((p) => Math.abs(p.net - m.amount) < 0.01)) continue;
+  const bySlip = new Set(covered);
+  for (const m of payGroups(db.movements)) {
+    if (slips.some((p) => Math.abs(p.net - m.amount) < 0.01)) continue;
     let y = +m.date.slice(0, 4), mo = +m.date.slice(5, 7) - 1;
     if (mo === 0) { mo = 12; y--; }
-    if (y !== year || covered.has(mo)) continue;
+    if (y !== year || bySlip.has(mo)) continue;
     covered.add(mo);
     estGross += m.amount / netRate;
   }
