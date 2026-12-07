@@ -470,7 +470,7 @@ function pelletCard() {
 }
 function pelletSection() {
   const c = db.settings.pellet;
-  if (!c) return `<p class="hint">Trae tus compras de pellet y apártalas del gasto del súper en que iban. En Pellet Control entra en Hogar → «Compartir código», elige «Copiar» y pega aquí el mensaje. Mi Hucha solo lee las compras: no cambia nada en Pellet Control.</p>
+  if (!c) return `<p class="hint">Trae tus compras de pellet y apártalas del gasto del súper en que iban. En Pellet Control (versión 1.18 o posterior) entra en Hogar, pulsa «Copiar para Mi Hucha» y pega aquí lo copiado. Mi Hucha solo lee las compras: no cambia nada en Pellet Control.</p>
     <label class="field"><span>Mensaje de invitación</span><textarea id="f-pc" rows="3" placeholder="Pega aquí el mensaje con «PC1:…»"></textarea></label>
     <div class="actions"><button class="btn ghost" data-act="pc-connect">Conectar</button></div>`;
   const all = Object.values(db.pellets || {});

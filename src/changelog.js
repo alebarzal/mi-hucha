@@ -2,10 +2,16 @@
 // La primera entrada es la versión actual; añade una nueva arriba en cada versión.
 export const CHANGELOG = [
   {
+    v: '1.30',
+    date: '2026-12-08',
+    items: [
+      ['flame', 'Conectar con Pellet Control, más fácil', 'El código de 6 cifras no basta para conectar. En Pellet Control 1.18 pulsa Hogar → «Copiar para Mi Hucha» y pega lo copiado en Ajustes → Pellet Control. Si pegas el código corto, Mi Hucha te lo recuerda.'],
+    ],
+  },  {
     v: '1.29',
     date: '2026-12-08',
     items: [
-      ['flame', 'Pellets desde Pellet Control', 'Nueva categoría Pellets. En Ajustes → Pellet Control pega la invitación del hogar (en Pellet Control: Hogar → «Compartir código» → Copiar) y Mi Hucha leerá tus compras de pellet. Por cada compra te pregunta en qué gasto del banco iba: esa parte sale como Pellets y deja de contar en Supermercado.'],
+      ['flame', 'Pellets desde Pellet Control', 'Nueva categoría Pellets. En Ajustes → Pellet Control pega la invitación del hogar (en Pellet Control: Hogar → «Copiar para Mi Hucha») y Mi Hucha leerá tus compras de pellet. Por cada compra te pregunta en qué gasto del banco iba: esa parte sale como Pellets y deja de contar en Supermercado.'],
       ['edit', 'Partir un gasto', 'Desde cualquier gasto, «Apartar una parte» lleva un trozo a otra categoría (un regalo dentro de la compra del súper, por ejemplo). Cuenta en su categoría, en sus topes y en el desglose.'],
     ],
   },  {

@@ -74,6 +74,7 @@ async function session(cfg, fresh) {
 // Une Mi Hucha al hogar con el mensaje de invitación de Pellet Control.
 export async function connect(text) {
   const inv = decodeInvitation(text);
+  if (!inv && /\b\d{3}\s?\d{3}\b/.test(text)) throw new Error('Ese es el código corto de Pellet Control. Allí, en Hogar, pulsa «Copiar para Mi Hucha» y pega aquí lo que copie.');
   if (!inv) throw new Error('No encuentro la invitación. Pega el mensaje entero que envía Pellet Control (el que lleva «PC1:»).');
   const cfg = { url: inv.url, key: inv.key };
   const token = await session(cfg, true);
