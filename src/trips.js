@@ -1,5 +1,5 @@
 // Lugares de pago y viajes, a partir de la localidad que trae el extracto.
-import { dayDiff } from './store.js';
+import { dayDiff, catShares } from './store.js';
 
 const COUNTRIES = {
   ES: 'España', PT: 'Portugal', FR: 'Francia', IT: 'Italia', GB: 'Reino Unido', UK: 'Reino Unido', IE: 'Irlanda',
@@ -91,7 +91,7 @@ export function tripSummary(db, t) {
   const byCat = {};
   const byPlace = {};
   for (const m of movs) {
-    byCat[m.cat] = (byCat[m.cat] || 0) - m.amount;
+    for (const [k, a] of catShares({ ...m, skip: false })) if (a < 0) byCat[k] = (byCat[k] || 0) - a;
     const p = placeOf(m);
     const name = p ? p.name + (p.country !== 'ES' ? ` (${p.countryName})` : '') : 'Sin lugar (Bizum, efectivo…)';
     byPlace[name] = (byPlace[name] || 0) - m.amount;

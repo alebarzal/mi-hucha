@@ -1,9 +1,10 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import { CATS, CUSTOM_ICONS, CUSTOM_COLORS, addCustomCat, editCustomCat, deleteCustomCat, skippedAmt, countedAmt, db, save, mergeBank, addManual, editMov, addPending, budgetUse, setKeywords, kwMatch, replaceDb, resetDb, periods, paydays, joinPays, splitPay, nextPayday, goalsTotal, todayIso, toDate, dayDiff, holds, holdDate, isHeld, addHold, addDays, HOLD_DAYS, syncHolds } from './store.js';
+import { CATS, CUSTOM_ICONS, CUSTOM_COLORS, addCustomCat, editCustomCat, deleteCustomCat, skippedAmt, countedAmt, catShares, shareOf, mainCat, db, save, newId, mergeBank, addManual, editMov, addPending, budgetUse, setKeywords, kwMatch, replaceDb, resetDb, periods, paydays, joinPays, splitPay, nextPayday, goalsTotal, todayIso, toDate, dayDiff, holds, holdDate, isHeld, addHold, addDays, HOLD_DAYS, syncHolds } from './store.js';
 import { detectType, parseBank, parsePayslip, describe } from './parser.js';
 import { parseHoldsShot } from './holdsocr.js';
 import { forecast, LIMIT_ONE_PAYER, LIMIT_TWO_PAYERS, SECOND_PAYER_MIN } from './tax.js';
 import { parseNoti } from './noti.js';
+import { connect as pelletConnect, disconnect as pelletDisconnect, syncPellets, candidates as pelletCands, unresolved as pelletsTodo, linkPellet, unlinkPellet } from './pellet.js';
 import { CHANGELOG } from './changelog.js';
 import { icon, GOAL_ICONS, goalIcon } from './icons.js';
 import { TAB_DEFS, HOME_DEFS, tabLayout, homeLayout, enableDrag } from './layout.js';
@@ -91,11 +92,13 @@ function tabButtons(active, layout = tabLayout(db.settings)) {
   return shown.map((t) => btn(t.k, TAB_DEFS[t.k])).join('') + (hidden.length ? btn('more', 'Más', 'more') : '');
 }
 
+// Texto corto de las partes de un gasto partido: «19,96 € en Pellets».
+const splitTxt = (m) => (m.split || []).map((s) => `${eur(s.amount)} en ${(CATS[s.cat] || CATS.otros).name}`).join(', ');
 function movRow(m) {
-  const c = CATS[m.cat] || CATS.otros;
+  const c = CATS[mainCat(m)] || CATS.otros;
   return `<button class="row" data-act="mov" data-id="${esc(m.id)}">
     <span class="bubble" style="--c:${c.color}">${icon(c.icon)}</span>
-    <span class="row-main"><b>${esc(m.title)}</b><small>${m.pending && m.geo?.locality ? icon('pin', 'in') + esc(m.geo.locality) + ' · ' : ''}${isHeld(m) ? `Retenido · se consolida el ${short(holdDate(m))}` : esc(m.note || c.name)}${!m.skip ? '' : countedAmt(m) === 0 ? ' · no cuenta en el mes' : ` · cuentan ${eur(Math.abs(countedAmt(m)))}`}</small></span>
+    <span class="row-main"><b>${esc(m.title)}</b><small>${m.pending && m.geo?.locality ? icon('pin', 'in') + esc(m.geo.locality) + ' · ' : ''}${m.split?.length ? icon(CATS[m.split[0].cat]?.icon || 'box', 'in') + splitTxt(m) + ' · ' : ''}${isHeld(m) ? `Retenido · se consolida el ${short(holdDate(m))}` : esc(m.note || c.name)}${!m.skip ? '' : countedAmt(m) === 0 ? ' · no cuenta en el mes' : ` · cuentan ${eur(Math.abs(countedAmt(m)))}`}</small></span>
     <span class="amt ${m.amount > 0 ? 'pos' : ''}">${signed(m.amount)}</span>
   </button>`;
 }
@@ -193,7 +196,7 @@ function home() {
     : `<section class="card"><div class="card-head"><h2>Tus objetivos</h2></div><p class="hint">Aún no tienes objetivos de ahorro.</p><button class="btn ghost wide" data-act="goal-new">＋ Crear objetivo</button></section>`;
   const parts = { now, spend, last, goals: goalsCard };
   const body = homeLayout(db.settings).filter((c) => c.on).map((c) => parts[c.k]).join('');
-  return head + hero + upd + remind + askHome + alerts + body + backup;
+  return head + hero + upd + remind + askHome + alerts + pelletCard() + body + backup;
 }
 
 // ---------- Movimientos ----------
@@ -204,7 +207,7 @@ function movList() {
     if (f === 'in' && m.amount <= 0) return false;
     if (f === 'out' && m.amount >= 0) return false;
     if (f === 'held' && !isHeld(m)) return false;
-    if (!['all', 'in', 'out', 'held'].includes(f) && m.cat !== f) return false;
+    if (!['all', 'in', 'out', 'held'].includes(f) && m.cat !== f && !m.split?.some((s) => s.cat === f)) return false;
     return !q || plain(m.title + ' ' + m.note + ' ' + m.desc + ' ' + (m.geo?.locality || '')).includes(q) || Math.abs(m.amount).toFixed(2).replace('.', ',').includes(q.replace('.', ','));
   });
   if (!list.length) return '<p class="hint center">No hay movimientos que coincidan.</p>';
@@ -224,7 +227,7 @@ function movList() {
 
 function movs() {
   if (!db.movements.length) return `<header class="top"><h1>Movimientos</h1></header>` + emptyState('Aún no hay movimientos', 'Importa el extracto en PDF de tu banco para verlos aquí.');
-  const used = [...new Set(db.movements.map((m) => m.cat))];
+  const used = [...new Set(db.movements.flatMap((m) => [m.cat, ...(m.split || []).map((s) => s.cat)]))].filter((k) => CATS[k]);
   const chip = (k, label) => `<button class="chip ${state.filter === k ? 'on' : ''}" data-act="filter" data-f="${k}">${label}</button>`;
   const held = holds().length;
   return `<header class="top"><h1>Movimientos</h1><div class="top-btns"><button class="icon-btn" data-act="holds" aria-label="Retenciones">${icon('lock')}</button><button class="btn small" data-act="import">${icon('plus')} PDF</button></div></header>
@@ -411,9 +414,84 @@ function movSheet(m) {
     ${m.manual || m.pending ? `<div class="actions"><button class="btn ghost" data-act="mov-edit" data-id="${esc(m.id)}">Editar</button><button class="btn danger" data-act="mov-del" data-id="${esc(m.id)}">${m.pending ? 'Descartar aviso' : 'Eliminar apunte'}</button></div>` : ''}
     <label class="check"><input type="checkbox" data-act="skip" data-id="${esc(m.id)}" ${m.skip ? 'checked' : ''} /><span class="row-main"><b>No contar en el mes</b><small>${m.amount < 0 ? 'Resta del saldo, no de lo gastado del mes' : 'Suma al saldo, no a lo cobrado del mes'}</small></span></label>
     ${m.skip ? skipBlock(m) : ''}
-    <h3>Cambiar categoría</h3>
+    ${m.amount < 0 ? splitBlock(m) : ''}
+    <h3>${m.split?.length ? `Categoría del resto (${eur(-shareOf(m, m.cat))})` : 'Cambiar categoría'}</h3>
     <div class="catgrid">${options.map(([k, v]) => `<button class="catopt ${k === m.cat ? 'on' : ''}" data-act="setcat" data-id="${esc(m.id)}" data-cat="${k}"><span>${icon(v.icon)}</span>${esc(v.name)}</button>`).join('')}${m.amount < 0 ? `<button class="catopt new" data-act="cat-new" data-mov="${esc(m.id)}"><span>${icon('plus')}</span>Nueva categoría</button>` : ''}</div>
     <p class="hint">Se aplicará a todos los movimientos de «${esc(m.title)}», también a los que importes más adelante.</p>`);
+}
+
+// ---------- gasto partido entre categorías ----------
+function splitBlock(m) {
+  const parts = (m.split || []).map((s) => {
+    const c = CATS[s.cat] || CATS.otros;
+    const p = s.pellet && db.pellets?.[s.pellet];
+    return `<div class="line"><span>${icon(c.icon)} ${esc(c.name)}${p ? ` <small class="muted">· Pellet Control, ${p.bags} ${p.bags === 1 ? 'saco' : 'sacos'}</small>` : ''}</span><b>${eur(s.amount)}</b></div>
+      <div class="chips">${p ? `<button class="chip" data-act="pellet" data-id="${esc(s.pellet)}">Cambiar de gasto</button>` : ''}<button class="chip" data-act="split-del" data-id="${esc(m.id)}" data-s="${esc(s.id)}">Quitar</button></div>`;
+  }).join('');
+  return `<h3>Partir el gasto</h3>${parts || `<p class="hint">Si en esta compra iba algo de otra categoría (unos pellets en el súper, un regalo…), apártalo y contará en la suya.</p>`}
+    <div class="actions"><button class="btn ghost" data-act="split-new" data-id="${esc(m.id)}">${icon('plus')} Apartar una parte</button></div>`;
+}
+function splitSheet(m, d = {}) {
+  state.draft = { id: m.id, cat: d.cat || (m.cat === 'pellets' ? 'otros' : 'pellets'), amount: d.amount || '' };
+  const free = -m.amount - (m.split || []).reduce((a, s) => a + s.amount, 0);
+  const cats = Object.entries(CATS).filter(([k, v]) => !v.income && k !== m.cat);
+  openSheet(`<h2>Apartar una parte</h2><p class="hint">De ${esc(m.title)} (${eur(-m.amount)}). Quedan ${eur(free)} en ${esc((CATS[m.cat] || CATS.otros).name)}.</p>
+    <label class="field"><span>Importe (€)</span><input id="f-amount" type="text" inputmode="decimal" placeholder="0,00" value="${esc(state.draft.amount)}" /></label>
+    <div class="catgrid">${cats.map(([k, v]) => `<button class="catopt ${k === state.draft.cat ? 'on' : ''}" data-act="split-cat" data-cat="${k}"><span>${icon(v.icon)}</span>${esc(v.name)}</button>`).join('')}</div>
+    <div class="actions"><button class="btn" data-act="split-save">Apartar</button></div>`);
+}
+
+// ---------- Pellet Control ----------
+// ¿En qué gasto iba esta compra de pellets?
+function pelletSheet(pid) {
+  const p = db.pellets?.[pid];
+  if (!p) return;
+  const cands = pelletCands(pid);
+  const cur = p.mov && !['old', 'ignored', 'cash'].includes(p.mov) ? p.mov : null;
+  openSheet(`<h2 class="ih">${icon('flame')} Pellets del ${short(p.date)}</h2>
+    <p class="hint">${p.bags} ${p.bags === 1 ? 'saco' : 'sacos'}${p.brand ? ' de ' + esc(p.brand) : ''}${p.supplier ? ' en ' + esc(p.supplier) : ''}, según Pellet Control.</p>
+    <div class="big center">${eur(p.total)}</div>
+    <h3>¿En qué gasto iba?</h3>
+    ${cands.length ? `<div class="card flush inset">${cands.map(({ m, exact }) => `<button class="row ${m.id === cur ? 'on' : ''}" data-act="pellet-link" data-p="${esc(pid)}" data-m="${esc(m.id)}">
+      <span class="bubble" style="--c:${(CATS[mainCat(m)] || CATS.otros).color}">${icon((CATS[mainCat(m)] || CATS.otros).icon)}</span>
+      <span class="row-main"><b>${esc(m.title)}</b><small>${short(m.date)} · ${exact ? 'todo el gasto pasa a Pellets' : `quedan ${eur(-m.amount - p.total)} en ${esc((CATS[m.cat] || CATS.otros).name)}`}${m.id === cur ? ' · elegido' : ''}</small></span>
+      <span class="amt">${eur(-m.amount)}</span></button>`).join('')}</div>`
+    : '<p class="hint">Aún no hay ningún gasto de ese importe o mayor cerca de esa fecha. Si lo pagaste con tarjeta, aparecerá cuando llegue el aviso del banco o importes el extracto.</p>'}
+    <div class="actions"><button class="btn ghost" data-act="pellet-link" data-p="${esc(pid)}" data-m="cash">Lo pagué aparte</button>
+    <button class="btn ghost" data-act="pellet-link" data-p="${esc(pid)}" data-m="ignored">No apuntarla</button></div>`);
+}
+function pelletCard() {
+  const todo = pelletsTodo().filter(([id]) => pelletCands(id).length || dayDiff(db.pellets[id].date, todayIso()) > 3);
+  if (!todo.length) return '';
+  return `<section class="card"><div class="card-head"><h2 class="ih">${icon('flame')} ${todo.length === 1 ? 'Compra de pellets' : `${todo.length} compras de pellets`}</h2></div>
+    <p class="hint">Dime en qué gasto del banco iban y saldrán como Pellets, fuera de la categoría de la compra.</p>
+    ${todo.slice(0, 3).map(([id, p]) => `<button class="row" data-act="pellet" data-id="${esc(id)}"><span class="bubble" style="--c:${CATS.pellets.color}">${icon('flame')}</span>
+      <span class="row-main"><b>${short(p.date)}${p.supplier ? ' · ' + esc(p.supplier) : ''}</b><small>${p.bags} ${p.bags === 1 ? 'saco' : 'sacos'} · ¿en qué gasto iba?</small></span><span class="amt">${eur(p.total)}</span><span class="chev">›</span></button>`).join('')}</section>`;
+}
+function pelletSection() {
+  const c = db.settings.pellet;
+  if (!c) return `<p class="hint">Trae tus compras de pellet y apártalas del gasto del súper en que iban. En Pellet Control entra en Hogar → «Compartir código», elige «Copiar» y pega aquí el mensaje. Mi Hucha solo lee las compras: no cambia nada en Pellet Control.</p>
+    <label class="field"><span>Mensaje de invitación</span><textarea id="f-pc" rows="3" placeholder="Pega aquí el mensaje con «PC1:…»"></textarea></label>
+    <div class="actions"><button class="btn ghost" data-act="pc-connect">Conectar</button></div>`;
+  const all = Object.values(db.pellets || {});
+  const linked = all.filter((p) => p.mov && p.mov !== 'old' && p.mov !== 'ignored').length;
+  return `<p class="hint">Conectado al hogar «${esc(c.name)}» ✓ ${all.length} ${all.length === 1 ? 'compra' : 'compras'} de pellet, ${linked} ${linked === 1 ? 'apuntada' : 'apuntadas'}.${c.last ? ` Última lectura: ${daysAgo(c.last.slice(0, 10))}.` : ''}</p>
+    <div class="actions"><button class="btn ghost" data-act="pc-sync">Leer compras ahora</button><button class="btn ghost" data-act="pc-off">Desconectar</button></div>`;
+}
+let pelletBusy = false, pelletAt = 0;
+async function pelletSync(manual) {
+  if (!db.settings.pellet || pelletBusy || (!manual && Date.now() - pelletAt < 10 * 60e3)) return;
+  pelletBusy = true;
+  try {
+    const n = await syncPellets();
+    pelletAt = Date.now();
+    save();
+    if (manual) { settingsSheet(); toast(n ? `${n} ${n === 1 ? 'compra nueva' : 'compras nuevas'} de pellet.` : 'No hay compras nuevas de pellet.'); }
+    if (sheet.hidden) render();
+  } catch (e) {
+    if (manual) toast(e.message);
+    else console.warn(e);
+  } finally { pelletBusy = false; }
 }
 
 // ---------- retenciones ----------
@@ -556,6 +634,8 @@ function settingsSheet() {
       <div class="actions"><button class="btn ghost" data-act="noti-perm">Dar permiso</button></div>
       <p class="hint">Si Android muestra «Mi Hucha» en gris: Ajustes del móvil → Aplicaciones → Mi Hucha → menú ⋮ → «Permitir ajustes restringidos», y vuelve a intentarlo.</p>`}
     ${notiDiag()}
+    <h3>Pellet Control</h3>
+    ${pelletSection()}
     <h3>Ubicación de los pagos</h3>
     ${geoSection()}
     <h3>Botón atrás</h3>
@@ -1143,7 +1223,13 @@ function spendPeriods() {
 }
 function catTotals(movs) {
   const t = {};
-  for (const m of movs) if (m.amount < 0 && m.cat !== 'ahorro' && countedAmt(m) < 0) { const c = (t[m.cat] ||= { total: 0, n: 0, movs: [] }); c.total -= countedAmt(m); c.n++; c.movs.push(m); }
+  for (const m of movs) {
+    if (m.amount >= 0) continue;
+    for (const [k, a] of catShares(m)) {
+      if (k === 'ahorro' || a >= 0) continue;
+      const c = (t[k] ||= { total: 0, n: 0, movs: [] }); c.total -= a; c.n++; c.movs.push(m);
+    }
+  }
   return t;
 }
 function skipTxt(movs) {
@@ -1192,7 +1278,7 @@ function catDetail(cat) {
   const v = catTotals(p.movs)[cat];
   if (!v) return;
   const c = CATS[cat] || CATS.otros;
-  const shops = Object.entries(v.movs.reduce((a, m) => { (a[m.title] ||= { total: 0, n: 0 }); a[m.title].total -= m.amount; a[m.title].n++; return a; }, {})).sort((a, b) => b[1].total - a[1].total);
+  const shops = Object.entries(v.movs.reduce((a, m) => { (a[m.title] ||= { total: 0, n: 0 }); a[m.title].total -= m.split?.length ? shareOf(m, cat) : m.amount; a[m.title].n++; return a; }, {})).sort((a, b) => b[1].total - a[1].total);
   const b = db.budgets[cat];
   const u = budgetUse(cat);
   openSheet(`<h2>${icon(c.icon)} ${c.name}</h2><p class="hint">${p.label}</p>
@@ -1731,6 +1817,49 @@ const ACTIONS = {
       <div class="actions"><button class="btn" data-act="import">Importar PDF</button><button class="btn ghost" data-act="slip-new" data-net="${m.amount}">A mano</button></div>
       ${joinBlock(m.id)}`);
   },
+  pellet: (el) => pelletSheet(el.dataset.id),
+  'pellet-link': (el) => {
+    const { p, m } = el.dataset;
+    closeSheet();
+    withUndo(m === 'ignored' ? 'Compra de pellets sin apuntar.' : m === 'cash' ? 'Apunte de pellets creado.' : 'Pellets apartados en ese gasto.', () => linkPellet(p, m));
+  },
+  'split-new': (el) => splitSheet(db.movements.find((x) => x.id === el.dataset.id)),
+  'split-cat': (el) => splitSheet(db.movements.find((x) => x.id === state.draft.id), { cat: el.dataset.cat, amount: $('#f-amount').value }),
+  'split-save': () => {
+    const d = state.draft, m = db.movements.find((x) => x.id === d.id);
+    const a = parseNum($('#f-amount').value);
+    const free = -m.amount - (m.split || []).reduce((t, s) => t + s.amount, 0);
+    if (!a || a <= 0) return toast('Escribe el importe que quieres apartar.');
+    if (a > free + 0.004) return toast(`Como mucho ${eur(free)}.`);
+    closeSheet();
+    withUndo(`${eur(a)} apartados en ${CATS[d.cat].name}.`, () => {
+      const x = db.movements.find((y) => y.id === d.id);
+      x.split = [...(x.split || []), { id: newId('s-'), cat: d.cat, amount: Math.round(a * 100) / 100 }];
+    });
+  },
+  'split-del': (el) => {
+    const { id, s } = el.dataset;
+    closeSheet();
+    withUndo('Parte quitada.', () => {
+      const m = db.movements.find((x) => x.id === id);
+      const part = m.split.find((x) => x.id === s);
+      if (part?.pellet) unlinkPellet(part.pellet);
+      else { m.split = m.split.filter((x) => x.id !== s); if (!m.split.length) delete m.split; }
+    });
+  },
+  'pc-connect': async () => {
+    try {
+      await pelletConnect($('#f-pc').value);
+      save();
+      pelletAt = 0;
+      await pelletSync(true);
+    } catch (e) { toast(e.message); }
+  },
+  'pc-sync': () => pelletSync(true),
+  'pc-off': () => {
+    if (!confirm('Mi Hucha dejará de leer las compras de Pellet Control. Lo ya apuntado se queda. ¿Desconectar?')) return;
+    pelletDisconnect(); save(); settingsSheet();
+  },
   'pay-join': (el) => { const { a, b } = el.dataset; closeSheet(); withUndo('Nóminas juntadas en una.', () => joinPays(a, b)); },
   'pay-split': (el) => { const id = el.dataset.id; closeSheet(); withUndo('Nóminas separadas.', () => splitPay(id)); },
   'slip-new': (el) => slipForm({ company: db.payslips[0]?.company || '', net: el.dataset.net ? +el.dataset.net : null }, 'Añadir nómina'),
@@ -1809,6 +1938,7 @@ lockNow();
 render();
 maybeShowNews();
 autoCheckUpdate();
+pelletSync();
 scheduleReminders();
 refreshNative().then(() => { if (!lockEl.hidden) drawLock(); tryBio(); takeNotis({ scan: true }).catch(console.error); });
 document.addEventListener('visibilitychange', () => {
@@ -1817,6 +1947,7 @@ document.addEventListener('visibilitychange', () => {
   if (hiddenAt && Date.now() - hiddenAt > 30 * 60e3) updShown = '';
   autoCheckUpdate();
   refreshNative().then(() => takeNotis({ scan: true })).catch(console.error);
+  pelletSync();
 });
 setInterval(() => { if (!document.hidden) takeNotis().catch(() => {}); }, 5000);
 

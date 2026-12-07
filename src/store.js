@@ -18,6 +18,7 @@ export const CATS = {
   mascota: { name: 'Mascota', icon: 'paw', color: '#b07a4a' },
   ocio: { name: 'Ocio', icon: 'gamepad', color: '#5b7fe0' },
   hogar: { name: 'Casa y facturas', icon: 'home', color: '#7c8a99' },
+  pellets: { name: 'Pellets', icon: 'flame', color: '#e5603b' },
   transporte: { name: 'Transporte', icon: 'bus', color: '#4aa3c7' },
   bizum_out: { name: 'Bizum enviado', icon: 'send', color: '#c76f5a' },
   ahorro: { name: 'Ahorro', icon: 'piggy', color: '#1f9d6b' },
@@ -50,7 +51,10 @@ export function editCustomCat(key, v) {
 }
 // Al borrar una categoría propia, sus gastos vuelven a «Otros».
 export function deleteCustomCat(key) {
-  for (const m of db.movements) if (m.cat === key) m.cat = 'otros';
+  for (const m of db.movements) {
+    if (m.cat === key) m.cat = 'otros';
+    if (m.split) for (const p of m.split) if (p.cat === key) p.cat = 'otros';
+  }
   for (const [t, c] of Object.entries(db.rules || {})) if (c === key) delete db.rules[t];
   delete db.budgets[key];
   if (db.settings.budgetMonthly) delete db.settings.budgetMonthly[key];
@@ -65,6 +69,25 @@ export function deleteCustomCat(key) {
 // (p. ej. 500 € de un regalo dentro de una compra de 606 €).
 export const skippedAmt = (m) => (!m.skip ? 0 : m.skip === true ? Math.abs(m.amount) : Math.min(+m.skip, Math.abs(m.amount)));
 export const countedAmt = (m) => m.amount - Math.sign(m.amount) * skippedAmt(m);
+
+// Gasto partido entre categorías (p. ej. los pellets dentro de la compra del Leclerc):
+// m.split = [{ id, cat, amount (positivo), pellet? }]. Lo que no está en split sigue en m.cat.
+// Devuelve [[categoría, importe contado (negativo)], …]; la parte que no cuenta en el mes sale de m.cat.
+export function catShares(m) {
+  const c = countedAmt(m);
+  if (m.amount >= 0 || !m.split?.length) return [[m.cat, c]];
+  let rest = c;
+  const out = [];
+  for (const p of m.split) {
+    const a = Math.min(p.amount, -rest);
+    if (a > 0.004) { out.push([p.cat, -a]); rest += a; }
+  }
+  return [[m.cat, Math.round(rest * 100) / 100], ...out];
+}
+export const shareOf = (m, cat) => catShares(m).filter(([k]) => k === cat).reduce((a, [, v]) => a + v, 0);
+export const splitTotal = (m) => (m.split || []).reduce((a, p) => a + p.amount, 0);
+// Categoría que se ve en la lista: la de la parte mayor.
+export const mainCat = (m) => (m.split?.length ? catShares(m).reduce((a, b) => (b[1] < a[1] ? b : a))[0] : m.cat);
 
 const PET =/zooplus|tiendanimal|kiwoko|veterinari|protectora/i;
 const RULES = [
@@ -111,7 +134,7 @@ export function guessCat(m, rules = {}) {
   return 'otros';
 }
 
-const empty = () => ({ account: { holder: '', iban: '', balance: null, balanceDate: null }, movements: [], payslips: [], goals: [], trips: [], rules: {}, budgets: {}, catKeywords: {}, customCats: {}, settings: { savePct: 20 } });
+const empty = () => ({ account: { holder: '', iban: '', balance: null, balanceDate: null }, movements: [], payslips: [], goals: [], trips: [], rules: {}, budgets: {}, catKeywords: {}, customCats: {}, pellets: {}, settings: { savePct: 20 } });
 
 export let db = load();
 applyCustomCats(db);
@@ -120,7 +143,7 @@ setKeywords(db.catKeywords);
 function load() {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return upgrade127(upgrade110(fixDupIds(fixPending({ ...empty(), ...JSON.parse(raw) }))));
+    if (raw) return upgrade129(upgrade127(upgrade110(fixDupIds(fixPending({ ...empty(), ...JSON.parse(raw) })))));
   } catch { /* almacenamiento no disponible */ }
   return upgrade110(empty());
 }
@@ -146,6 +169,24 @@ function upgrade127(d) {
   if (d.settings.v127) return d;
   d.settings.v127 = true;
   for (const m of d.movements) if (m.cat === 'ingreso' && !m.catSet && payNotice(m)) m.cat = 'nomina';
+  return d;
+}
+
+// Versión 1.29: «Pellets» pasa a ser una categoría de la app. Si ya tenías una tuya con ese nombre,
+// sus gastos, reglas, tope y palabras clave pasan a la nueva y la tuya desaparece.
+function upgrade129(d) {
+  d.pellets = d.pellets || {};
+  if (d.settings.v129) return d;
+  d.settings.v129 = true;
+  for (const [k, v] of Object.entries(d.customCats || {})) {
+    if (!/^pellets?$/i.test(String(v.name || '').trim())) continue;
+    for (const m of d.movements) if (m.cat === k) m.cat = 'pellets';
+    for (const [t, c] of Object.entries(d.rules || {})) if (c === k) d.rules[t] = 'pellets';
+    if (d.budgets?.[k] != null) { d.budgets.pellets ??= d.budgets[k]; delete d.budgets[k]; }
+    if (d.settings.budgetMonthly?.[k] != null) { d.settings.budgetMonthly.pellets ??= d.settings.budgetMonthly[k]; delete d.settings.budgetMonthly[k]; }
+    if (d.catKeywords?.[k]) { d.catKeywords.pellets = [...(d.catKeywords.pellets || []), ...d.catKeywords[k]]; delete d.catKeywords[k]; }
+    delete d.customCats[k];
+  }
   return d;
 }
 
@@ -217,6 +258,9 @@ export function mergeBank(d, bank) {
     // Nóminas juntadas: el movimiento del extracto ocupa el sitio del aviso.
     if (p.payWith) m.payWith = p.payWith;
     for (const x of d.movements) if (x.payWith === p.id) x.payWith = m.id;
+    // El reparto entre categorías (pellets…) también pasa al movimiento del extracto.
+    if (p.split?.length) m.split = p.split;
+    for (const x of Object.values(d.pellets || {})) if (x.mov === p.id) x.mov = m.id;
     d.movements.splice(i, 1);
   }
   sortMovs(d);
@@ -354,7 +398,7 @@ export function syncHolds(list, complete, describeFn) {
   return res;
 }
 
-export function replaceDb(next) { db = upgrade127(upgrade110(fixDupIds({ ...empty(), ...next }))); applyCustomCats(db); setKeywords(db.catKeywords); save(); }
+export function replaceDb(next) { db = upgrade129(upgrade127(upgrade110(fixDupIds({ ...empty(), ...next })))); applyCustomCats(db); setKeywords(db.catKeywords); save(); }
 export function resetDb() { db = empty(); applyCustomCats(db); save(); }
 
 // ---------- cálculos ----------
@@ -408,7 +452,7 @@ export function periods() {
     p.saved = p.income - p.spent;
     p.skipped = p.movs.filter((m) => m.amount < 0).reduce((a, m) => a + skippedAmt(m), 0);
     p.byCat = {};
-    for (const m of p.movs) if (m.amount < 0 && countedAmt(m) < 0) p.byCat[m.cat] = (p.byCat[m.cat] || 0) - countedAmt(m);
+    for (const m of p.movs) if (m.amount < 0) for (const [k, a] of catShares(m)) if (a < 0) p.byCat[k] = (p.byCat[k] || 0) - a;
   }
   return list.reverse();
 }
@@ -425,7 +469,7 @@ export function nextPayday() {
 
 // Gasto de una categoría en un mes natural (AAAA-MM).
 export function monthSpent(cat, ym = todayIso().slice(0, 7)) {
-  return -db.movements.filter((m) => m.amount < 0 && m.cat === cat && m.date.startsWith(ym)).reduce((a, m) => a + countedAmt(m), 0);
+  return -db.movements.filter((m) => m.amount < 0 && m.date.startsWith(ym)).reduce((a, m) => a + shareOf(m, cat), 0);
 }
 
 // Estado de un tope: por mes natural o desde la última nómina.
