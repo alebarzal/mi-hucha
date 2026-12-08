@@ -2,6 +2,12 @@
 // La primera entrada es la versión actual; añade una nueva arriba en cada versión.
 export const CHANGELOG = [
   {
+    v: '1.32',
+    date: '2026-12-08',
+    items: [
+      ['bell', 'La publicidad ya no cuenta como gasto', 'Los avisos de promociones (como «Prime a 2,99 €/mes» de Samsung Wallet) se ignoran. Si alguno ya se había apuntado como gasto, se quita solo al abrir la app.'],
+    ],
+  },  {
     v: '1.31',
     date: '2026-12-08',
     items: [

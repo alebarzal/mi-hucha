@@ -24,7 +24,9 @@ function findAmount(s) {
 }
 const SECRET =/clave|c[oó]digo|firma|\botp\b|caduca|verifica|autoriza(?:r|ci[oó]n)|no compartas/i;
 const NOT_MONEY_MOVE = /saldo disponible|l[ií]mite|oferta|pr[eé]stamo|preconcedid|sorteo|descuento|hasta \d|desde \d|consigue|gana /i;
-const INCOME = /has recibido|recibid[oa]|te ha enviado|te han enviado|ingreso|abono|n[oó]mina|devoluci[oó]n|reembolso|transferencia a tu favor/i;
+// Publicidad (p. ej. de Samsung Wallet: «Prime a 2,99 €/mes durante 6 meses… ¡Actívalo ya»).
+const AD = /[€r]\s?\/\s?(?:mes|año|semana|d[ií]a)\b|al mes\b|durante \d+ (?:meses|d[ií]as|semanas)|act[ií]va(?:lo|la|r)?\b|suscr[ií]b|gratis|promoci[oó]n|\bpromo\b|de parte de|aprovecha|disfruta|descubre|no te lo pierdas|prueba (?:gratis|ya)|series|pel[ií]culas|\bpelis\b|c[oó]digo promocional|cashback|reg[ií]strate|participa/i;
+const INCOME =/has recibido|recibid[oa]|te ha enviado|te han enviado|ingreso|abono|n[oó]mina|devoluci[oó]n|reembolso|transferencia a tu favor/i;
 const EXPENSE = /retenci[oó]n|compra|pago|pagado|cargo|has enviado|enviado a|retirada|reintegro|recibo|adeudo|transferencia emitida/i;
 const GENERIC = /movimiento de/i;
 
@@ -40,7 +42,9 @@ export function parseNoti({ title = '', text = '', time, pkg = '' }) {
   const all = tidy(`${title}. ${text}`);
   if (!all) return { skip: 'vacío' };
   if (SECRET.test(all)) return { skip: 'clave o código' };
-  if (NOT_MONEY_MOVE.test(all)) return { skip: 'publicidad o saldo' };
+  // El concepto de un Bizum o el comercio de un pago pueden decir «pelis»: esos avisos no son publicidad.
+  const bankMove = /bizum|has pagado|retenci[oó]n de|movimiento de|te ha(?:n)? enviado/i.test(all);
+  if (NOT_MONEY_MOVE.test(all) || (AD.test(all) && !bankMove)) return { skip: 'publicidad o saldo', raw: all.slice(0, 200) };
   const m = findAmount(all);
   if (!m) return { skip: 'sin importe' };
   let raw = m[2];

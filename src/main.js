@@ -1113,6 +1113,15 @@ async function takeNotis({ scan = false, manual = false } = {}) {
   for (const it of [...raw.values()].sort((a, b) => a.time - b.time)) {
     const k = key(it);
     const m = parseNoti(it);
+    // Un aviso que antes se apuntó como gasto y ahora se sabe que era publicidad: se quita el apunte.
+    if (m.skip && m.raw) {
+      const ad = db.movements.findIndex((x) => x.pending && x.id.startsWith(`n-${it.time}-`) && x.raw === m.raw);
+      if (ad >= 0) {
+        db.movements.splice(ad, 1);
+        changed = true;
+        log.unshift({ time: it.time, text: (it.title + ' · ' + it.text).slice(0, 160), res: 'quitado: era publicidad' });
+      }
+    }
     if (m.skip) {
       if (isNew.has(k)) log.unshift({ time: it.time, text: (it.title + ' · ' + it.text).slice(0, 160), res: 'ignorado: ' + m.skip, geo: geoOf.get(k)?.geoState });
       continue;
