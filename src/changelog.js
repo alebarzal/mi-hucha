@@ -2,6 +2,13 @@
 // La primera entrada es la versión actual; añade una nueva arriba en cada versión.
 export const CHANGELOG = [
   {
+    v: '1.31',
+    date: '2026-12-08',
+    items: [
+      ['piggy', 'Lo que ahorras de cada nómina, en Gastos', 'Debajo de la gráfica de cada periodo verás la nómina, lo gastado y lo ahorrado, con el porcentaje de la nómina que te queda.'],
+      ['bell', 'Avisos del banco mejor leídos', 'Los avisos con la moneda delante («DIA SALAMANCA 46007 EUR 44.81») ya no confunden el código postal con el importe. El apunte que se leyó mal se corrige solo al abrir la app, sin perder la categoría ni la retención.'],
+    ],
+  },  {
     v: '1.30',
     date: '2026-12-08',
     items: [

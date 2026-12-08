@@ -123,6 +123,10 @@ h1, h2, h3, p { margin: 0; }
 .bar { display: block; height: 10px; background: var(--line); border-radius: 99px; overflow: hidden; }
 .bar i { display: block; height: 100%; background: var(--brand-2); border-radius: 99px; }
 .bar.thin { height: 6px; }
+/* Nómina: lo gastado (color de gasto) sobre lo ahorrado (verde). */
+.bar.split { background: var(--pos); margin: 10px 0 2px; }
+.bar.split i { background: var(--neg); opacity: .85; border-radius: 99px 0 0 99px; }
+.tag.neg { background: color-mix(in srgb, var(--neg) 18%, transparent); color: var(--neg); }
 .hint { color: var(--muted); font-size: 13.5px; }
 .tip { background: var(--soft); border-radius: 16px; padding: 12px 14px; font-size: 14px; }
 .note { background: var(--warn-bg); color: var(--warn-ink); border-radius: var(--r); padding: 14px 16px; font-size: 14px; display: flex; flex-direction: column; gap: 4px; }

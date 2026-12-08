@@ -1117,6 +1117,17 @@ async function takeNotis({ scan = false, manual = false } = {}) {
       if (isNew.has(k)) log.unshift({ time: it.time, text: (it.title + ' · ' + it.text).slice(0, 160), res: 'ignorado: ' + m.skip, geo: geoOf.get(k)?.geoState });
       continue;
     }
+    // Un aviso que antes se leyó con otro importe (p. ej. un código postal): se corrige el apunte
+    // conservando lo que tocaste (categoría, retención…).
+    const bad = db.movements.find((x) => x.pending && x.id !== m.id && x.id.startsWith(`n-${it.time}-`) && x.raw === m.raw);
+    if (bad) {
+      delete done[bad.id];
+      Object.assign(bad, { id: m.id, amount: m.amount, title: m.title, desc: m.desc, generic: m.generic, score: m.score });
+      done[m.id] = it.time;
+      changed = true;
+      log.unshift({ time: it.time, text: (it.title + ' · ' + it.text).slice(0, 160), res: 'importe corregido' });
+      continue;
+    }
     if (done[m.id]) continue;
     const g = geoOf.get(k);
     if (g) m.geo = { lat: g.lat, lon: g.lon, acc: g.acc, age: g.locAge, fresh: g.fresh };
@@ -1219,7 +1230,27 @@ function tripSheet(t) {
 function spendPeriods() {
   const per = periods().filter((p) => p.movs.length);
   const all = { label: 'Todo', movs: db.movements, from: db.movements[db.movements.length - 1]?.date };
-  return [...per.map((p) => ({ label: periodLabel(p), movs: p.movs, from: p.from, to: p.to })), all];
+  return [...per.map((p) => ({ label: periodLabel(p), movs: p.movs, from: p.from, to: p.to, pay: p.pay, income: p.income, spent: p.spent, saved: p.saved })), all];
+}
+// Cuánto de la nómina del periodo se ha gastado y cuánto queda ahorrado.
+function payShare(p, spent) {
+  if (!p.pay?.amount) return '';
+  const pay = p.pay.amount;
+  const other = Math.max(0, p.income - pay);
+  const saved = p.income - spent;
+  const sp = Math.max(0, Math.min(100, (spent / pay) * 100));
+  const pct = Math.round((saved / pay) * 100);
+  const open = !p.to;
+  return `<section class="card">
+    <div class="card-head"><h2>${open ? 'Llevas ahorrado' : 'Ahorrado de la nómina'}</h2><span class="tag ${saved < 0 ? 'neg' : ''}">${pct} %</span></div>
+    <div class="stats">
+      <div><small>Nómina</small><b class="pos">${eur0(pay)}</b></div>
+      <div><small>Gastado</small><b>${eur0(spent)}</b></div>
+      <div><small>Ahorrado</small><b class="${saved < 0 ? 'neg' : 'pos'}">${eur0(saved)}</b></div>
+    </div>
+    <div class="bar split"><i style="width:${sp}%"></i></div>
+    <p class="hint">Has gastado el ${Math.round((spent / pay) * 100)} % de la nómina.${other >= 1 ? ` Los ${eur0(other)} de otros ingresos (bizums, devoluciones…) también suman al ahorro.` : ''}${open ? ' El periodo sigue abierto.' : ''}</p>
+  </section>`;
 }
 function catTotals(movs) {
   const t = {};
@@ -1266,7 +1297,7 @@ function spending() {
       <small class="muted">${pct} % · ${v.n} ${v.n === 1 ? 'pago' : 'pagos'}${db.budgets[k] ? ` · ${budTxt(k)}` : ''}${diff}</small></span><span class="chev">›</span></button>`;
   }).join('');
   return head + `<div class="chips scroll">${chips}</div>` +
-    (rows.length ? `<section class="card">${donut}</section><section class="card flush">${list}</section>
+    (rows.length ? `<section class="card">${donut}</section>${payShare(per[i], total)}<section class="card flush">${list}</section>
       ${prev ? '<p class="hint">▲▼ comparado con el periodo anterior.</p>' : ''}
       ${skipTxt(per[i].movs)}
       <button class="btn ghost wide" data-act="budgets">${Object.keys(db.budgets).length ? 'Cambiar topes de gasto' : 'Poner topes de gasto'}</button>`

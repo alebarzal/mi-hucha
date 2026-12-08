@@ -11,7 +11,18 @@
 // o cuando se consolida una retención.
 
 const AMOUNT = /(-\s?)?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s?(?:€|eur\b|euros?\b)/i;
-const SECRET = /clave|c[oó]digo|firma|\botp\b|caduca|verifica|autoriza(?:r|ci[oó]n)|no compartas/i;
+// Moneda delante: «EUR 44.81», «€ -12,50».
+const AMOUNT_PRE = /(?:€|\beur\b|\beuros?\b)\s?(-\s?)?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)(?![\d.,]*\d)/i;
+// Elige el importe del aviso. Si hay dos candidatos («46007 EUR 44.81»), gana el que lleva
+// céntimos: un número entero pegado a la moneda suele ser un código postal o una referencia.
+function findAmount(s) {
+  const post = s.match(AMOUNT);
+  const pre = s.match(AMOUNT_PRE);
+  const cents = (x) => !!x && /[.,]\d{1,2}$/.test(x[2]) && !/^\d{1,3}\.\d{3}$/.test(x[2]);
+  if (pre && (!post || (cents(pre) && !cents(post)))) return pre;
+  return post;
+}
+const SECRET =/clave|c[oó]digo|firma|\botp\b|caduca|verifica|autoriza(?:r|ci[oó]n)|no compartas/i;
 const NOT_MONEY_MOVE = /saldo disponible|l[ií]mite|oferta|pr[eé]stamo|preconcedid|sorteo|descuento|hasta \d|desde \d|consigue|gana /i;
 const INCOME = /has recibido|recibid[oa]|te ha enviado|te han enviado|ingreso|abono|n[oó]mina|devoluci[oó]n|reembolso|transferencia a tu favor/i;
 const EXPENSE = /retenci[oó]n|compra|pago|pagado|cargo|has enviado|enviado a|retirada|reintegro|recibo|adeudo|transferencia emitida/i;
@@ -30,7 +41,7 @@ export function parseNoti({ title = '', text = '', time, pkg = '' }) {
   if (!all) return { skip: 'vacío' };
   if (SECRET.test(all)) return { skip: 'clave o código' };
   if (NOT_MONEY_MOVE.test(all)) return { skip: 'publicidad o saldo' };
-  const m = all.match(AMOUNT);
+  const m = findAmount(all);
   if (!m) return { skip: 'sin importe' };
   let raw = m[2];
   raw = raw.includes(',') ? raw.replace(/\./g, '').replace(',', '.') : /^\d{1,3}(\.\d{3})+$/.test(raw) ? raw.replace(/\./g, '') : raw;
@@ -57,10 +68,12 @@ export function parseNoti({ title = '', text = '', time, pkg = '' }) {
   else if (!income && (k = all.match(/\b(?:enviado a|a favor de|para|a)\s+([A-ZÁÉÍÓÚÑ][^.,;:()\d]{2,40}?)(?=\s+(?:por|con|concepto)\b|[.,;:()]|$)/))) who = k[1];
   if (/retirada|reintegro|cajero/i.test(all)) who = 'Retirada en cajero';
   else if (wallet) {
-    const generic = /^(pago|compra|tarjeta|wallet|google|samsung|transacci|has |¡)/i;
-    const pre = tidy(text.split(AMOUNT)[0]).replace(/[·\-–:|]+$/, '').trim();
-    const cand = title && !AMOUNT.test(title) && !generic.test(title) ? title : pre;
-    if (cand && cand.length > 2 && !AMOUNT.test(cand) && !generic.test(cand)) who = cand;
+    const generic = /^(pago|compra|tarjeta|wallet|google|samsung|transacci|has |¡|d[eé]bito|cr[eé]dito)/i;
+    const hasAmount = (s) => AMOUNT.test(s) || AMOUNT_PRE.test(s);
+    // Lo que va antes del importe, sin el código postal del final («DIA SALAMANCA 46007»).
+    const pre = tidy(text.split(AMOUNT)[0].split(AMOUNT_PRE)[0]).replace(/[·\-–:|]+$/, '').replace(/\s+\d{4,6}$/, '').trim();
+    const cand = title && !hasAmount(title) && !generic.test(title) ? title : pre;
+    if (cand && cand.length > 2 && !hasAmount(cand) && !generic.test(cand)) who = cand;
   }
   who = who.replace(/\s+/g, ' ').trim();
   if (/^(con|tu|su)\b|tarjeta|\*\*\d/i.test(who)) who = '';
