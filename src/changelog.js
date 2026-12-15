@@ -2,6 +2,13 @@
 // La primera entrada es la versión actual; añade una nueva arriba en cada versión.
 export const CHANGELOG = [
   {
+    v: '1.33',
+    date: '2026-12-15',
+    items: [
+      ['bell', 'Recupera un gasto que borraste', 'Si borras un gasto que vino de un aviso del banco y luego lo quieres otra vez, ve a Ajustes → Avisos del banco: su aviso tendrá el botón «Añadir a gastos». Con «Ver los avisos con importe» tienes todos los de los últimos 60 días, no solo los últimos.'],
+      ['bell', 'Comercio mejor leído', 'Avisos como «compra por BIZUM en AMAZON de 29.99 EUR» ya salen como «Amazon» y no como «Amazon de 29».'],
+    ],
+  },  {
     v: '1.32',
     date: '2026-12-08',
     items: [

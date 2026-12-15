@@ -67,7 +67,7 @@ export function parseNoti({ title = '', text = '', time, pkg = '' }) {
   let k;
   if ((k = text.match(/^(.{2,60}?)\s+te ha(?:n)? enviado/i))) who = k[1];
   else if (generic) who = '';
-  else if ((k = all.match(/\ben\s+(?!tu\b|su\b|el\b|la\b|cuenta\b|con\b|por\b)([^.,;:()]{2,40}?)(?=\s+(?:con|por|el|a las|de \d|del \d)\b|[.,;:()]|$)/i))) who = k[1];
+  else if ((k = all.match(/\ben\s+(?!tu\b|su\b|el\b|la\b|cuenta\b|con\b|por\b)([^.,;:()]{2,40}?)(?=\s+(?:con|por|el|a las|de \d+|del \d+)\b|[.,;:()]|$)/i))) who = k[1];
   else if (income && (k = all.match(/\bde\s+(?!\d)([A-ZÁÉÍÓÚÑ][^.,;:()\d]{2,40}?)(?=\s+(?:por|con|concepto)\b|[.,;:()]|$)/))) who = k[1];
   else if (!income && (k = all.match(/\b(?:enviado a|a favor de|para|a)\s+([A-ZÁÉÍÓÚÑ][^.,;:()\d]{2,40}?)(?=\s+(?:por|con|concepto)\b|[.,;:()]|$)/))) who = k[1];
   if (/retirada|reintegro|cajero/i.test(all)) who = 'Retirada en cajero';

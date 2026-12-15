@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import { CATS, CUSTOM_ICONS, CUSTOM_COLORS, addCustomCat, editCustomCat, deleteCustomCat, skippedAmt, countedAmt, catShares, shareOf, mainCat, db, save, newId, mergeBank, addManual, editMov, addPending, budgetUse, setKeywords, kwMatch, replaceDb, resetDb, periods, paydays, joinPays, splitPay, nextPayday, goalsTotal, todayIso, toDate, dayDiff, holds, holdDate, isHeld, addHold, addDays, HOLD_DAYS, syncHolds } from './store.js';
+import { CATS, CUSTOM_ICONS, CUSTOM_COLORS, addCustomCat, editCustomCat, deleteCustomCat, skippedAmt, countedAmt, catShares, shareOf, mainCat, db, save, newId, mergeBank, addManual, editMov, addPending, budgetUse, setKeywords, kwMatch, replaceDb, resetDb, periods, paydays, joinPays, splitPay, nextPayday, goalsTotal, todayIso, toDate, dayDiff, holds, holdDate, isHeld, addHold, addDays, HOLD_DAYS, syncHolds, guessCat, sortMovs } from './store.js';
 import { detectType, parseBank, parsePayslip, describe } from './parser.js';
 import { parseHoldsShot } from './holdsocr.js';
 import { forecast, LIMIT_ONE_PAYER, LIMIT_TWO_PAYERS, SECOND_PAYER_MIN } from './tax.js';
@@ -1074,8 +1074,37 @@ const hhmm = (t) => new Date(t).toLocaleString('es-ES', { day: 'numeric', month:
 function notiDiag() {
   if (!Noti || !native.noti) return '';
   const log = db.notiLog || [];
+  const all = (db.notiRaw || []).filter((r) => !parseNoti(r).skip).length;
   return `<p class="hint"><b>Diagnóstico.</b> Notificaciones de apps de banco vistas: ${native.seen}${native.lastSeen ? ' (última: ' + hhmm(native.lastSeen) + ')' : ''}. ${native.seen ? '' : 'Si sigue en 0 después de recibir un aviso del banco, Android no se los está pasando a la app.'}</p>
-    ${log.map((l) => `<div class="diag"><small>${hhmm(l.time)} · <b>${esc(l.res)}</b>${l.geo ? ' · ' + esc(l.geo) : ''}</small><span>${esc(l.text)}</span></div>`).join('')}`;
+    ${log.map((l) => notiRow(l, rawOfLog(l))).join('')}
+    ${all ? `<div class="actions"><button class="btn ghost" data-act="noti-all">Ver los ${all} avisos con importe</button></div>` : ''}`;
+}
+const notiText = (r) => (r.title + ' · ' + r.text).slice(0, 160);
+// El aviso en bruto de una línea del diagnóstico (mismo instante y mismo texto).
+const rawOfLog = (l) => (db.notiRaw || []).find((r) => r.time === l.time && notiText(r) === l.text);
+// ¿El apunte de este aviso ya no está (lo borraste o descartaste)? Entonces se puede volver a añadir.
+function notiMissing(r) {
+  if (!r) return null;
+  const m = parseNoti(r);
+  if (m.skip) return null;
+  const same = (x) => Math.abs(x.amount - m.amount) < 0.005;
+  const near = (t) => t && Math.abs(t - m.time) < 180000;
+  if (db.movements.some((x) => x.id === m.id || (same(x) && (near(x.time) || near(x.doneAt))))) return null;
+  if (inExtract(m)) return null;
+  return m;
+}
+function notiRow(l, r) {
+  const m = notiMissing(r);
+  return `<div class="diag"><small>${hhmm(l.time)}${l.res ? ` · <b>${esc(l.res)}</b>` : ''}${l.geo ? ' · ' + esc(l.geo) : ''}</small><span>${esc(l.text)}</span>
+    ${m ? `<div class="diag-add"><small>No está en tus movimientos.</small><button class="btn ghost small" data-act="noti-add" data-time="${r.time}" data-k="${esc(notiText(r))}">Añadir ${m.amount < 0 ? 'a gastos' : 'a ingresos'}</button></div>` : ''}</div>`;
+}
+// Todos los avisos guardados (60 días) que traen un importe.
+function notiAllSheet() {
+  const list = (db.notiRaw || []).filter((r) => !parseNoti(r).skip);
+  openSheet(`<h2>Avisos guardados</h2>
+    <p class="hint">Los avisos del banco de los últimos 60 días que traen un importe. Si borraste un gasto y quieres recuperarlo, pulsa «Añadir a gastos» en su aviso.</p>
+    <div class="diag-list">${list.map((r) => notiRow({ time: r.time, text: notiText(r) }, r)).join('') || '<p class="hint">No hay avisos guardados.</p>'}</div>
+    <div class="actions"><button class="btn ghost" data-act="close">Cerrar</button></div>`);
 }
 function notiCheckTxt() {
   const t = db.settings.notiChecked;
@@ -1737,6 +1766,20 @@ const ACTIONS = {
   mov: (el) => movSheet(db.movements.find((m) => m.id === el.dataset.id)),
   holds: holdsSheet,
   'shot-ok': confirmHoldsShot,
+  'noti-all': notiAllSheet,
+  'noti-add': (el) => {
+    const r = (db.notiRaw || []).find((x) => String(x.time) === el.dataset.time && notiText(x) === el.dataset.k);
+    const m = notiMissing(r);
+    if (!m) return toast('Ese aviso ya está en tus movimientos.');
+    const inAll = sheet.querySelector('.diag-list') != null;
+    withUndo(`${m.amount < 0 ? 'Gasto' : 'Ingreso'} de ${m.title} añadido de nuevo.`, () => {
+      // Lo pides tú: se añade tal cual, sin unirlo a otro aviso.
+      db.movements.push({ ...m, cat: guessCat(m, db.rules), ord: m.time * 1000 });
+      sortMovs(db);
+      (db.notiDone ||= {})[m.id] = m.time;
+    });
+    if (!sheet.hidden) inAll ? notiAllSheet() : settingsSheet();
+  },
   'noti-check': async () => {
     await refreshNative().catch(() => {});
     await takeNotis({ scan: true, manual: true }).catch(() => toast('No se pudieron revisar los avisos.'));

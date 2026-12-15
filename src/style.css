@@ -280,6 +280,8 @@ i.irpf { background: #d9577a; }
 
 .diag { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: 12px; background: var(--bg); font-size: 13px; }
 .diag small { color: var(--muted); }
+.diag-add { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; }
+.diag-list { display: flex; flex-direction: column; gap: 8px; }
 
 /* lugares y viajes */
 .check { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 4px 0; border-bottom: 1px solid var(--line); }

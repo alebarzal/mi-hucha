@@ -271,7 +271,7 @@ export function mergeBank(d, bank) {
   return added;
 }
 
-function sortMovs(d) {
+export function sortMovs(d) {
   d.movements.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.ord - a.ord));
 }
 
