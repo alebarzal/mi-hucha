@@ -434,6 +434,9 @@ export function splitPay(id) {
   for (const m of db.movements) if (m.payWith === id) delete m.payWith;
 }
 
+// Dinero que ha entrado sin ser nómina (bizums, devoluciones…): se descuenta de lo pagado para saber el gasto real.
+export const otherIncome = (movs) => movs.filter((m) => m.amount > 0 && m.cat !== 'nomina').reduce((a, m) => a + countedAmt(m), 0);
+
 // Periodos de nómina a nómina (el más reciente primero).
 export function periods() {
   const pays = paydays();

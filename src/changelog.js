@@ -2,6 +2,12 @@
 // La primera entrada es la versión actual; añade una nueva arriba en cada versión.
 export const CHANGELOG = [
   {
+    v: '1.34',
+    date: '2026-12-26',
+    items: [
+      ['piggy', 'Tu gasto real, descontando los bizums', 'En Gastos, lo que te entra aparte de la nómina (bizums, devoluciones…) se resta de lo pagado. Si pagas 1.700 € y te entran 600 €, verás 1.100 € gastados. Las categorías siguen mostrando lo que pagaste en cada una.'],
+    ],
+  },  {
     v: '1.33',
     date: '2026-12-15',
     items: [

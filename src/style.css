@@ -359,7 +359,7 @@ i.irpf { background: #d9577a; }
 #toast button { margin-left: 10px; padding: 4px 10px; border-radius: 10px; background: rgba(255, 255, 255, 0.16); color: #8fe3c0; font-weight: 800; }
 .seg.three { grid-template-columns: 1fr 1fr 1fr; }
 .sugs { margin-top: 2px; }
-.hide-money :is(.bal-line b,.hold-amt, .hold-total b, .big, .amt, .stats b, .tile b, .tag, .val, .cat-top > span, .goal-sub, .pct, .pay-top b, .pay-sub, .line b, .tip b, .hint b, .budget-alert span, .sugs .chip) { filter: blur(7px); }
+.hide-money :is(.donut b, .donut small, .bal-line b,.hold-amt, .hold-total b, .big, .amt, .stats b, .tile b, .tag, .val, .cat-top > span, .goal-sub, .pct, .pay-top b, .pay-sub, .line b, .tip b, .hint b, .budget-alert span, .sugs .chip) { filter: blur(7px); }
 .hide-money .hero .big { filter: blur(11px); }
 
 /* 1.12: novedades */

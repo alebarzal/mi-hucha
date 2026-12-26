@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import { CATS, CUSTOM_ICONS, CUSTOM_COLORS, addCustomCat, editCustomCat, deleteCustomCat, skippedAmt, countedAmt, catShares, shareOf, mainCat, db, save, newId, mergeBank, addManual, editMov, addPending, budgetUse, setKeywords, kwMatch, replaceDb, resetDb, periods, paydays, joinPays, splitPay, nextPayday, goalsTotal, todayIso, toDate, dayDiff, holds, holdDate, isHeld, addHold, addDays, HOLD_DAYS, syncHolds, guessCat, sortMovs } from './store.js';
+import { CATS, CUSTOM_ICONS, CUSTOM_COLORS, addCustomCat, editCustomCat, deleteCustomCat, skippedAmt, countedAmt, catShares, shareOf, mainCat, db, save, newId, mergeBank, addManual, editMov, addPending, budgetUse, setKeywords, kwMatch, replaceDb, resetDb, periods, paydays, joinPays, splitPay, otherIncome, nextPayday, goalsTotal, todayIso, toDate, dayDiff, holds, holdDate, isHeld, addHold, addDays, HOLD_DAYS, syncHolds, guessCat, sortMovs } from './store.js';
 import { detectType, parseBank, parsePayslip, describe } from './parser.js';
 import { parseHoldsShot } from './holdsocr.js';
 import { forecast, LIMIT_ONE_PAYER, LIMIT_TWO_PAYERS, SECOND_PAYER_MIN } from './tax.js';
@@ -1271,23 +1271,23 @@ function spendPeriods() {
   return [...per.map((p) => ({ label: periodLabel(p), movs: p.movs, from: p.from, to: p.to, pay: p.pay, income: p.income, spent: p.spent, saved: p.saved })), all];
 }
 // Cuánto de la nómina del periodo se ha gastado y cuánto queda ahorrado.
-function payShare(p, spent) {
+function payShare(p, spent, other) {
   if (!p.pay?.amount) return '';
   const pay = p.pay.amount;
-  const other = Math.max(0, p.income - pay);
+  const net = Math.max(0, spent - other);
   const saved = p.income - spent;
-  const sp = Math.max(0, Math.min(100, (spent / pay) * 100));
+  const sp = Math.min(100, (net / pay) * 100);
   const pct = Math.round((saved / pay) * 100);
   const open = !p.to;
   return `<section class="card">
     <div class="card-head"><h2>${open ? 'Llevas ahorrado' : 'Ahorrado de la nómina'}</h2><span class="tag ${saved < 0 ? 'neg' : ''}">${pct} %</span></div>
     <div class="stats">
       <div><small>Nómina</small><b class="pos">${eur0(pay)}</b></div>
-      <div><small>Gastado</small><b>${eur0(spent)}</b></div>
+      <div><small>Gastado</small><b>${eur0(net)}</b></div>
       <div><small>Ahorrado</small><b class="${saved < 0 ? 'neg' : 'pos'}">${eur0(saved)}</b></div>
     </div>
     <div class="bar split"><i style="width:${sp}%"></i></div>
-    <p class="hint">Has gastado el ${Math.round((spent / pay) * 100)} % de la nómina.${other >= 1 ? ` Los ${eur0(other)} de otros ingresos (bizums, devoluciones…) también suman al ahorro.` : ''}${open ? ' El periodo sigue abierto.' : ''}</p>
+    <p class="hint">${other >= 1 ? `Has pagado <b>${eur0(spent)}</b> y te han entrado <b>${eur0(other)}</b> (bizums, devoluciones…). ` : ''}Has gastado el ${Math.round((net / pay) * 100)} % de la nómina.${open ? ' El periodo sigue abierto.' : ''}</p>
   </section>`;
 }
 function catTotals(movs) {
@@ -1316,12 +1316,13 @@ function spending() {
   const prev = per[i + 1] && per[i + 1].label !== 'Todo' ? catTotals(per[i + 1].movs) : null;
   const rows = Object.entries(cur).sort((a, b) => b[1].total - a[1].total);
   const total = rows.reduce((a, [, v]) => a + v.total, 0);
+  const other = otherIncome(per[i].movs);
   const max = rows[0]?.[1].total || 1;
   const chips = per.map((p, k) => `<button class="chip ${k === i ? 'on' : ''}" data-act="sp-period" data-i="${k}">${p.label}</button>`).join('');
   const donut = rows.length ? (() => {
     let acc = 0;
     const stops = rows.map(([k, v]) => { const a = acc; acc += (v.total / total) * 100; return `${(CATS[k] || CATS.otros).color} ${a}% ${acc}%`; }).join(',');
-    return `<div class="donut" style="background:conic-gradient(${stops})"><div><b>${eur0(total)}</b><small>${rows.length} categorías</small></div></div>`;
+    return `<div class="donut" style="background:conic-gradient(${stops})"><div><b>${eur0(Math.max(0, total - other))}</b><small>${other >= 1 ? `${eur0(total)} − ${eur0(other)}` : `${rows.length} categorías`}</small></div></div>`;
   })() : '';
   const list = rows.map(([k, v]) => {
     const c = CATS[k] || CATS.otros;
@@ -1335,7 +1336,8 @@ function spending() {
       <small class="muted">${pct} % · ${v.n} ${v.n === 1 ? 'pago' : 'pagos'}${db.budgets[k] ? ` · ${budTxt(k)}` : ''}${diff}</small></span><span class="chev">›</span></button>`;
   }).join('');
   return head + `<div class="chips scroll">${chips}</div>` +
-    (rows.length ? `<section class="card">${donut}</section>${payShare(per[i], total)}<section class="card flush">${list}</section>
+    (rows.length ? `<section class="card">${donut}</section>${payShare(per[i], total, other)}<section class="card flush">${list}</section>
+      ${other >= 1 ? `<p class="hint">Las categorías suman los <b>${eur0(total)}</b> pagados, sin descontar lo que te ha entrado.</p>` : ''}
       ${prev ? '<p class="hint">▲▼ comparado con el periodo anterior.</p>' : ''}
       ${skipTxt(per[i].movs)}
       <button class="btn ghost wide" data-act="budgets">${Object.keys(db.budgets).length ? 'Cambiar topes de gasto' : 'Poner topes de gasto'}</button>`
