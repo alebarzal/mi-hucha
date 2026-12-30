@@ -20,7 +20,26 @@ function scale(base) {
   return tax;
 }
 
-// Cuota anual estimada a partir del bruto y de las cotizaciones del trabajador.
+// Deducción por obtención de rendimientos del trabajo (disp. adicional 61.ª de la Ley del IRPF):
+// entera hasta el salario mínimo del año y 0,20 € menos por cada euro que lo pasa.
+// Si falta un año, se usa el último que haya: añade el nuevo cuando se publique.
+const WORK_DEDUCTION = { 2025: [16576, 340], 2026: [17094, 590.89], 2027: [18004, 1033.58] };
+export function workDeduction(gross, year) {
+  const last = Math.max(...Object.keys(WORK_DEDUCTION).map(Number));
+  const [smi, max] = WORK_DEDUCTION[Math.min(year, last)] || [0, 0];
+  return Math.max(0, max - 0.2 * Math.max(0, gross - smi));
+}
+
+// Sueldo mensual actual: el bruto de la última nómina de un mes completo
+// (la de un mes empezado a medias se queda corta).
+function currentSalary(slips) {
+  const byDate = [...slips].sort((a, b) => (a.from < b.from ? 1 : -1));
+  const full = byDate.find((p) => (new Date(p.to) - new Date(p.from)) / 864e5 >= 27);
+  return (full || byDate[0]).gross;
+}
+
+// Cuota anual estimada a partir del bruto y de las cotizaciones del trabajador,
+// antes de la deducción por rendimientos del trabajo.
 export function quota(gross, ss) {
   const net = gross - ss;
   let reduction = 0;
@@ -38,9 +57,10 @@ export function forecast(db, year) {
   const allGross = sum(slips, (p) => p.gross);
   const ssRate = sum(slips, (p) => p.ss) / allGross || 0.065;
   const netRate = sum(slips, (p) => p.net) / allGross;
-  const monthly = allGross / slips.length;
+  const monthly = currentSalary(slips);
   const latest = [...slips].sort((a, b) => (a.from < b.from ? 1 : -1))[0];
   const pct = latest.irpfPct ?? 2;
+  const latestSsRate = latest.ss ? latest.ss / latest.gross : ssRate;
 
   const mine = slips.filter((p) => +p.from.slice(0, 4) === year);
   const covered = new Set(mine.map((p) => +p.from.slice(5, 7)));
@@ -68,17 +88,21 @@ export function forecast(db, year) {
   const otherRet = other.otherRet || 0;
   const gross = realGross + estGross + futureGross + otherGross;
   const withheld = realRet + ((estGross + futureGross) * pct) / 100 + otherRet;
-  const q = quota(gross, gross * ssRate);
+  const before = quota(gross, gross * ssRate);
+  const deduction = Math.min(before, workDeduction(gross, year));
+  const q = before - deduction;
   const obliged = gross > (otherGross > SECOND_PAYER_MIN ? LIMIT_TWO_PAYERS : LIMIT_ONE_PAYER);
 
   const fullGross = monthly * 12;
-  const fullQuota = quota(fullGross, fullGross * ssRate);
+  const fullBefore = quota(fullGross, fullGross * latestSsRate);
+  const fullDeduction = Math.min(fullBefore, workDeduction(fullGross, year + 1));
+  const fullQuota = fullBefore - fullDeduction;
   const fullWithheld = (fullGross * pct) / 100;
   return {
     year, pct, monthly, realGross, estGross, futureGross, monthsLeft, otherGross, otherRet,
-    gross, ss: gross * ssRate, withheld, quota: q, result: q - withheld, obliged,
+    gross, ss: gross * ssRate, withheld, quota: q, deduction, result: q - withheld, obliged,
     next: {
-      year: year + 1, gross: fullGross, quota: fullQuota, withheld: fullWithheld, result: fullQuota - fullWithheld,
+      year: year + 1, gross: fullGross, quota: fullQuota, deduction: fullDeduction, withheld: fullWithheld, result: fullQuota - fullWithheld,
       obliged: fullGross > LIMIT_ONE_PAYER, neededPct: fullGross ? (fullQuota / fullGross) * 100 : 0,
     },
   };

@@ -842,12 +842,14 @@ function taxSheet() {
     ${ln(`Meses que faltan (${f.monthsLeft} × ${eur0(f.monthly)})`, eur(f.futureGross))}
     ${f.otherGross ? ln('Otros pagadores', eur(f.otherGross)) : ''}
     ${ln('Bruto estimado del año', eur(f.gross), 'sum')}
-    ${ln('Impuesto estimado', eur(f.quota))}
+    ${ln('Impuesto estimado', eur(f.quota + f.deduction))}
+    ${f.deduction ? ln('Deducción para sueldos bajos', '−' + eur(f.deduction)) : ''}
     ${ln('Retenciones estimadas', '−' + eur(f.withheld))}
     ${ln(f.result > 0 ? 'Diferencia a pagar' : 'Diferencia a devolver', eur(Math.abs(f.result)), 'sum')}
-    <h3>Si trabajas todo ${x.year} con este sueldo</h3>
-    ${ln('Bruto anual', eur(x.gross))}
-    ${ln('Impuesto estimado', eur(x.quota))}
+    <h3>Si trabajas todo ${x.year} con tu sueldo actual</h3>
+    ${ln(`Bruto anual (12 × ${eur0(f.monthly)})`, eur(x.gross))}
+    ${ln('Impuesto estimado', eur(x.quota + x.deduction))}
+    ${x.deduction ? ln('Deducción para sueldos bajos', '−' + eur(x.deduction)) : ''}
     ${ln(`Retenciones al ${pctTxt(f.pct)} %`, '−' + eur(x.withheld))}
     ${ln(x.result > 0 ? 'Diferencia a pagar' : 'Diferencia a devolver', eur(Math.abs(x.result)), 'sum')}
     <p class="tip">${icon('bulb', 'lead')}${x.obliged
@@ -860,7 +862,7 @@ function taxSheet() {
     <div class="grid2"><label class="field"><span>Bruto de otros (€)</span><input id="f-ogross" type="text" inputmode="decimal" value="${f.otherGross ? String(f.otherGross).replace('.', ',') : ''}" /></label>
     <label class="field"><span>Retenido (€)</span><input id="f-oret" type="text" inputmode="decimal" value="${f.otherRet ? String(f.otherRet).replace('.', ',') : ''}" /></label></div>
     <div class="actions"><button class="btn" data-act="tax-save">Recalcular</button></div>
-    <p class="hint">Cálculo orientativo para una persona soltera sin hijos, con la escala general. No tiene en cuenta deducciones autonómicas ni personales. El dato definitivo lo da el simulador de la Agencia Tributaria.</p>`);
+    <p class="hint">Cálculo orientativo para una persona soltera sin hijos, con la escala general. Incluye la deducción por rendimientos del trabajo, pero no las autonómicas ni las personales. El dato definitivo lo da el simulador de la Agencia Tributaria.</p>`);
 }
 
 // ---------- bloqueo con PIN y huella ----------

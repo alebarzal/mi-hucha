@@ -2,6 +2,13 @@
 // La primera entrada es la versión actual; añade una nueva arriba en cada versión.
 export const CHANGELOG = [
   {
+    v: '1.36',
+    date: '2026-12-30',
+    items: [
+      ['receipt', 'Previsión de la renta más ajustada', 'Ya cuenta la deducción para sueldos bajos, que sube en 2027, y la verás en el detalle. La previsión del año que viene usa el bruto de tu última nómina de mes completo, en vez de la media de todas.'],
+    ],
+  },
+  {
     v: '1.35',
     date: '2026-12-30',
     items: [
