@@ -127,10 +127,60 @@ export function parseBank(pages) {
   return out;
 }
 
+// Modelo oficial de recibo de salarios (el que sacan la mayoría de gestorías):
+// «Periodo de liquidación», «A. Total devengado», «B. Total a deducir» y «Líquido total a percibir».
+function parseOfficialPayslip(items) {
+  const p = { company: '', from: null, to: null, hours: null, earnings: [], deductions: [], gross: null, irpf: null, irpfPct: null, ss: null, totalDeductions: null, net: null };
+  // El importe cierra la línea; un porcentaje suelto («2,00 %») no cuenta.
+  const amount = (line) => { const m = line.match(/(-?\d[\d.]*,\d{2})$/); return m ? num(m[1]) : null; };
+  const month = (s) => MONTHS[s.toLowerCase().slice(0, 3)];
+  const head = items.find((i) => /^EMPRESA$/i.test(i.str.trim()));
+  if (head) {
+    const c = items.filter((i) => i.str.trim() && i.y < head.y - 3 && head.y - i.y < 25 && Math.abs(i.x - head.x) < 15).sort((a, b) => b.y - a.y)[0];
+    if (c) p.company = c.str.trim().replace(/^\d+\s*-\s*/, '');
+  }
+  let section = '';
+  for (const row of toRows(items)) {
+    const strs = row.items.map((i) => i.str.trim());
+    const line = strs.join(' ').replace(/\s+/g, ' ');
+    const value = amount(line);
+    if (/^Periodo de liquidaci[oó]n/i.test(line)) {
+      const m = line.match(/del?\s+(\d{1,2})\s+de\s+([a-z]+)(?:\s+de\s+(\d{4}))?\s+al\s+(\d{1,2})\s+de\s+([a-z]+)\s+de\s+(\d{4})/i);
+      const a = m && month(m[2]), b = m && month(m[5]);
+      if (a && b) {
+        p.from = `${m[3] || (a > b ? m[6] - 1 : m[6])}-${pad(a)}-${pad(+m[1])}`;
+        p.to = `${m[6]}-${pad(b)}-${pad(+m[4])}`;
+      }
+      // «Total días / horas»: hasta 31 son días, no horas trabajadas.
+      const t = line.match(/d[ií]as\s*\/\s*horas\s+(\d+(?:,\d+)?)$/i);
+      if (t && num(t[1]) > 31) p.hours = num(t[1]);
+      continue;
+    }
+    if (/Percepciones salariales/i.test(line)) { section = 'earn'; continue; }
+    if (/TOTAL DEVENGADO/i.test(line) && !/Coste total/i.test(line)) { p.gross = value; section = ''; continue; }
+    if (/Aportaci[oó]n del trabajador/i.test(line)) { section = 'deduct'; continue; }
+    if (/TOTAL APORTACIONES/i.test(line)) { p.ss = value; continue; }
+    if (/TOTAL A DEDUCIR/i.test(line)) { p.totalDeductions = value; section = ''; continue; }
+    if (/L[ií]QUIDO TOTAL A PERCIBIR/i.test(line)) { p.net = value; break; }
+    if (!section || value == null) continue;
+    const name = strs.filter((s) => /[a-zñáéíóú]/i.test(s)).join(' ').replace(/^\d\.\s*/, '').replace(/\s*\.{2,}$/, '');
+    if (!name) continue;
+    if (section === 'earn') p.earnings.push({ name, qty: null, price: null, amount: value });
+    else if (/Impuesto sobre la renta/i.test(name)) {
+      p.irpf = value;
+      const pct = line.match(/(\d+(?:,\d+)?)\s*%/);
+      p.irpfPct = pct ? num(pct[1]) : null;
+      p.deductions.push({ name: 'IRPF' + (pct ? ` (${String(p.irpfPct).replace('.', ',')} %)` : ''), amount: value });
+    } else p.deductions.push({ name, amount: value });
+  }
+  return p;
+}
+
 // Nómina: lectura por etiquetas. Siempre se revisa en pantalla antes de guardar.
 export function parsePayslip(pages) {
   const items = pages.flat();
   const text = items.map((i) => i.str).join(' ').replace(/\s+/g, ' ');
+  if (/Total a deducir/i.test(text) && /L[ií]quido total a percibir/i.test(text)) return parseOfficialPayslip(items);
   const isNum = (s) => /^-?\d[\d.]*(?:,\d+)?$/.test(s.trim());
   const below = (label) => {
     const l = items.find((i) => label.test(i.str));

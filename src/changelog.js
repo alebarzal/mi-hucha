@@ -2,6 +2,13 @@
 // La primera entrada es la versión actual; añade una nueva arriba en cada versión.
 export const CHANGELOG = [
   {
+    v: '1.35',
+    date: '2026-12-30',
+    items: [
+      ['briefcase', 'Lee las nóminas del modelo oficial', 'Además de las de Adecco, la app ya entiende el recibo de salarios que usan la mayoría de empresas y gestorías: rellena la empresa, las fechas, el bruto, la Seguridad Social, el IRPF y el neto, con el detalle de cada concepto. Esas nóminas traen los días y no las horas, así que las horas las pones tú si quieres ver el neto por hora.'],
+    ],
+  },
+  {
     v: '1.34',
     date: '2026-12-26',
     items: [

@@ -51,7 +51,7 @@ El APK queda en `android/app/build/outputs/apk/debug/`.
 
 ## Formatos admitidos
 
-Los lectores están en `src/parser.js` (PDF) y `src/noti.js` (notificaciones). Están ajustados a los extractos y avisos del Banco Santander y a las nóminas de Adecco; otros bancos o empresas pueden necesitar adaptar esos archivos.
+Los lectores están en `src/parser.js` (PDF) y `src/noti.js` (notificaciones). Están ajustados a los extractos y avisos del Banco Santander y a las nóminas de Adecco y del modelo oficial de recibo de salarios; otros bancos o empresas pueden necesitar adaptar esos archivos.
 
 ## Aviso
 
